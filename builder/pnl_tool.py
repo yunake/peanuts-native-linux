@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Peanuts Native for Linux: the launcher's helper, run with the bundled Python inside the build engine (a copy of the peanuts-native tools).
 
-  pnl_tool.py launch <pack folder> <game .nup> <data folder>
+  pnl_tool.py launch <pack folder> <game .nup or nsp-direct.tsv> <data folder>
       Everything the host needs to start a built game, as KEY=value lines on stdout (what the Android launcher's GameActivity.start and
       GenericProfile.envLines work out): DM_ROMFS, the add-on links (DM_AOC_DIR), the generic host's runtime profile (DM_PROFILE_*), the pack's
       title / version / application. Errors: a line "error: <text>" and exit code 1.
@@ -100,15 +100,35 @@ def launch(pack_dir, nup_path, data):
     for m in one('modules').split():
         if not (pack_dir / f'{m}.patched.bin').is_file(): fail(f'the build has no {m}.patched.bin: build the game again')
     if not nup_path.is_file(): fail(f'the game file {nup_path} is gone: build the game again')
-    n = nup.Nup(str(nup_path))
-    sel = selector_of(one('romfs'), one('version'))
-    pkg = next((p for p in n.packages if p.selector == sel), None)
-    if pkg is not None and pkg.romfs == nup.NONE and sel.startswith('update/'):   # an update without a RomFS of its own: the base's
-        pkg = next((p for p in n.packages if p.kind == nup.BASE), None); sel = 'base'
-    if pkg is None or pkg.romfs == nup.NONE: fail(f'{nup_path.name} has no RomFS in {sel}: build the game again')
-    out = [f'DM_ROMFS={nup_path}:{sel}/romfs', f'PNL_TITLE_ID={tid}', f'PNL_NAME={one("name")}', f'PNL_VERSION={one("version")}']
-    try: out.append(f'PNL_NACP_LANGS={nacp_languages(n):x}')   # the game's languages: the launcher gives it one it has (Xenoblade Chronicles 3's European release crashed given en-US)
-    except Exception: pass
+    out = [f'PNL_TITLE_ID={tid}', f'PNL_NAME={one("name")}', f'PNL_VERSION={one("version")}']
+    if one('romfs') == 'nsp-direct.tsv:romfs':
+        sys.path.insert(0, str(ENGINE / 'dm' / 'peanuts'))
+        import nsp_romfs
+        m = nsp_romfs.parse_manifest(nup_path)
+        if m.title_id != tid or str(m.version) != one('version') or not m.base:
+            fail('Direct files do not match the build. Build the game again.')
+        keys = os.environ.get('NX_KEYS')
+        if not keys or not Path(keys).is_file(): fail('Select prod.keys in Settings to play direct builds.')
+        addons = {idx: path for idx, (_, path) in m.aoc.items()}
+        for path in [m.base, m.update, *addons.values()]:
+            if path and not Path(path).is_file(): fail(f'Restore {path} or rebuild from the new location.')
+        out += [f'DM_NX_KEYS={keys}', f'DM_ROMFS={m.romfs_spec()}']
+        nacp = nup_path.parent / (f'updates/{m.version}' if m.version else 'base') / 'control/control.nacp'
+        if nacp.is_file() and nacp.stat().st_size >= 0x3030:
+            out.append(f'PNL_NACP_LANGS={struct.unpack_from("<I", nacp.read_bytes(), 0x302C)[0]:x}')
+        suffix = 'nsp'
+    else:
+        n = nup.Nup(str(nup_path))
+        sel = selector_of(one('romfs'), one('version'))
+        pkg = next((p for p in n.packages if p.selector == sel), None)
+        if pkg is not None and pkg.romfs == nup.NONE and sel.startswith('update/'):   # an update without a RomFS of its own: the base's
+            pkg = next((p for p in n.packages if p.kind == nup.BASE), None); sel = 'base'
+        if pkg is None or pkg.romfs == nup.NONE: fail(f'{nup_path.name} has no RomFS in {sel}: build the game again')
+        out.append(f'DM_ROMFS={nup_path}:{sel}/romfs')
+        try: out.append(f'PNL_NACP_LANGS={nacp_languages(n):x}')   # the game's languages: the launcher gives it one it has (Xenoblade Chronicles 3's European release crashed given en-US)
+        except Exception: pass
+        addons = {p.title_id & 0xFFF: nup_path for p in n.packages if p.kind == nup.ADDON and p.romfs != nup.NONE}
+        suffix = 'nup'
     app = one('application') or tid
     out.append(f'PNL_SAVE_ID={app.upper()}')
     # the main module's whole build ID (dev.peanuts.build.GameEnv.ensureBuildId): a companion's reader module may list whole IDs and refuse the 8-byte prefix the host has
@@ -119,20 +139,19 @@ def launch(pack_dir, nup_path, data):
     aoc.mkdir(parents=True, exist_ok=True)
     for f in aoc.iterdir():
         if f.is_symlink() or f.is_file(): f.unlink()
-    have = {p.title_id & 0xFFF for p in n.packages if p.kind == nup.ADDON and p.romfs != nup.NONE}
     linked = 0
     for v in rows.get('aoc', []):
         idx, _, _rel = v.partition('\t')
-        if idx.isdigit() and int(idx) in have:
-            os.symlink(str(nup_path), str(aoc / f'{int(idx)}.nup')); linked += 1
+        if idx.isdigit() and int(idx) in addons:
+            os.symlink(str(addons[int(idx)]), str(aoc / f'{int(idx)}.{suffix}')); linked += 1
     out.append(f'DM_AOC_DIR={aoc}')
     out.append(f'PNL_ADDONS={linked}')
     # the generic host's runtime profile (android/app/build.gradle genProfiles, GenericProfile.envLines): profile.bin (a modded build's own beside the pack wins), the
     # prewarm seed, the program pairs (16 bytes a row) and the profile's program list
     prof = data / 'profiles'; prof.mkdir(parents=True, exist_ok=True)
-    import gen_runtime_profile as g
     pbin = pack_dir / 'profile.bin'
     if not pbin.is_file():
+        import gen_runtime_profile as g
         pbin = prof / f'{tid}.profile.bin'
         sys.argv = ['gen_runtime_profile.py', 'profile', tid, str(pbin)]
         try: g.main()

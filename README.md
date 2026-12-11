@@ -18,6 +18,11 @@ Bring your own `prod.keys`, firmware (optional) and game dumps. Nothing from Nin
 5. In a game: press **Select + Start** together for the in-game menu (Resume, Bottom screen shown / hidden, Frame rate cap, Frame rate counter, Quit game; D-pad or left stick to move, A to choose, B to close; F1 on a keyboard). The game keeps running behind it and gets no button presses while it is open.
 6. Hold **Select + Start** for 1.5 seconds to quit (Settings → *Quit a game* can make it L + R + Select + Start or L3 + R3; Shift+Esc on a keyboard). F11 toggles full screen.
 
+**Direct loading** is optional. In Settings → Your files, enable **Load NSP / XCI directly** before building.
+The game reads its data from the original files. Keep the base, update, DLC and keys in place, including for Steam launches.
+Compressed inputs and embedded updates that differ from your selection use a full `.nup`. Changing this setting only
+affects future builds. Rebuilding does not delete old `.nup` files. Mods that import assets from a `.nup` still need one.
+
 **Max clocks:** Settings → *Set up max clocks* installs a tiny root helper once (`/etc/peanuts-native/pn-clocks` and a sudoers rule
 for your user only), so every game runs with the CPU on the performance governor at its top frequency and the GPU at its top frequency,
 and both go back to normal when the game ends. On by default; per game in Game settings. If no password prompt appears (Game Mode has none),

@@ -426,6 +426,7 @@ static void screen_game() {
     if (!g.is_nup) { for (auto &u : g.updates) files += ", " + version_label(g, u.version); if (!g.dlcs.empty()) files += ", " + std::to_string(g.dlcs.size()) + " DLC"; }
     info_row("Title ID", g.tid);
     info_row("Your files", files);
+    if (!g.direct_manifest.empty()) info_row("Storage", "Direct · Keep original files and keys in place", C_ACCENT_SOFT);
     if (g.cat) {
         info_row("Supported", g.supported_versions().empty() ? "base game" : "update " + g.supported_versions());
         info_row("Builds with", version_label(g, g.version) + (g.version_supported ? "" : "  (not a supported update: it may not work)"), g.version_supported ? C_TEXT : C_WARN);
@@ -669,6 +670,8 @@ static void screen_settings() {
     link_row("Firmware (fonts)", is_file(P.data + "/firmware/fonts/standard.ttf") ? C.get("firmware") : std::string(), w, [] {
         browse("Choose your firmware folder or .zip", C.get("firmware").empty() ? home() : C.get("firmware"), false, {".zip", "/"}, [](const std::string &p) { C.set("firmware", p); g_job = extract_fonts_job(p); g_job_tid.clear(); go(Screen::Build); g_focus_first = true; }); });
     link_row("Build folder", builds_root(), w, [] { browse("Choose where builds are kept", builds_root(), true, {}, [](const std::string &p) { C.set("builds_dir", p); LIB.refresh_builds(); }); });
+    if (toggle_row("Load NSP / XCI directly", "Keep original files and keys in place. Compressed games use a full .nup.", C.on("nsp_direct", false), w))
+        C.set("nsp_direct", C.on("nsp_direct", false) ? "0" : "1");
     section("Playing (every game; each game's own settings can change them)");
     { std::string v = C.get("layout", "switch");
       if (choice_row("Button layout", "Switch: A is the right button, as on the Switch. Labels: A is the button labelled A.", {{"switch", "Switch"}, {"xbox", "Labels"}}, v, w)) C.set("layout", v); }

@@ -16,6 +16,7 @@ STRIP=${STRIP:-aarch64-linux-gnu-strip}
 rm -rf "$A"; mkdir -p "$A/usr/bin" "$A/usr/lib" "$A/usr/share/peanuts-native/fonts" "$A/usr/share/applications" "$A/usr/share/icons/hicolor/256x256/apps" "$A/usr/share/metainfo"
 
 # programs
+cp "$B/imp/libnximport.so" "$A/usr/lib/"
 cp "$B/la/peanuts-native" "$B/rt/peanuts-run" "$B/rt/peanuts-bottom" "$B/imp/nximport_cli" "$A/usr/bin/"
 $STRIP "$A/usr/bin/peanuts-native" "$A/usr/bin/peanuts-run" "$A/usr/bin/peanuts-bottom" "$A/usr/bin/nximport_cli"
 for p in peanuts-native peanuts-run peanuts-bottom; do patchelf --set-rpath '$ORIGIN/../lib' "$A/usr/bin/$p"; done   # no build-machine paths
