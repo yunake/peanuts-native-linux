@@ -1023,11 +1023,38 @@ std::shared_ptr<Job> update_job(const UpdateInfo &u) {
         if (devnull >= 0) close(devnull);
         if (pid < 0) { j.add_line("[RED] curl could not start"); return 1; }
         int st = 0;
+        auto sample = std::chrono::steady_clock::now();
+        off_t previous = 0;
         for (;;) {
             pid_t r = waitpid(pid, &st, WNOHANG);
             if (r == pid) break;
             if (j.cancelled) { kill(-pid, SIGTERM); waitpid(pid, &st, 0); unlink(tmp.c_str()); j.add_line("cancelled"); return 1; }
-            struct stat sb; if (u.size && stat(tmp.c_str(), &sb) == 0) j.progress = std::min(0.95f, (float)sb.st_size / (float)u.size * 0.95f);
+            struct stat sb;
+            auto now = std::chrono::steady_clock::now();
+            double seconds = std::chrono::duration<double>(now - sample).count();
+            if (seconds >= 2 && stat(tmp.c_str(), &sb) == 0) {
+                double rate = (sb.st_size - previous) / seconds;
+                sample = now;
+                previous = sb.st_size;
+                char status[160];
+                snprintf(status, sizeof status, "Downloading  %.1f MB", sb.st_size / 1e6);
+                std::string phase = status;
+                if (u.size) {
+                    j.progress = std::min(0.95f, (float)sb.st_size / (float)u.size * 0.95f);
+                    snprintf(status, sizeof status, " of %.1f MB", u.size / 1e6);
+                    phase += status;
+                }
+                if (rate > 0) {
+                    snprintf(status, sizeof status, "  ·  %.0f KB/s", rate / 1000);
+                    phase += status;
+                    if (u.size > (uint64_t)sb.st_size) {
+                        long long left = (long long)((u.size - sb.st_size) / rate);
+                        snprintf(status, sizeof status, "  ·  ~%lld:%02lld left", left / 60, left % 60);
+                        phase += status;
+                    }
+                } else phase += "  ·  Waiting for data";
+                j.set_phase(phase);
+            }
             usleep(200000);
         }
         if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) { unlink(tmp.c_str()); j.add_line("[RED] the download failed (curl " + std::to_string(WIFEXITED(st) ? WEXITSTATUS(st) : -1) + ")"); return 1; }
