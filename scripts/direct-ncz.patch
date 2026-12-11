@@ -1,0 +1,447 @@
+diff --git a/dm/peanuts/import/CMakeLists.txt b/dm/peanuts/import/CMakeLists.txt
+index e549299..acedb6e 100644
+--- a/dm/peanuts/import/CMakeLists.txt
++++ b/dm/peanuts/import/CMakeLists.txt
+@@ -7,6 +7,10 @@
+ #     Needs zlib with its static library there too (MSYS2: mingw-w64-ucrt-x86_64-zlib).
+ cmake_minimum_required(VERSION 3.22)
+ project(nximport C)
++option(DM_NCZ_DIRECT "Allow direct random access to block-compressed NCZ files" OFF)
++if(DM_NCZ_DIRECT)
++  add_compile_definitions(DM_NCZ_DIRECT)
++endif()
+ set(CMAKE_C_STANDARD 11)
+ set(CMAKE_C_STANDARD_REQUIRED ON)
+ # zstd's decoder (dm/third_party/zstd, BSD, as vendored for the host): the NCZs of .nsz / .xcz files (nx_ncz.c). Its functions stay inside the library:
+@@ -71,6 +75,11 @@ else()
+   if(WIN32)
+     target_link_options(direct_test PRIVATE -static)
+   endif()
++  if(DM_NCZ_DIRECT AND NOT WIN32)
++    target_sources(direct_test PRIVATE ../peanuts_nsp.c)
++    target_compile_definitions(direct_test PRIVATE DM_NSP_DIRECT)
++    target_link_libraries(direct_test PRIVATE ${CMAKE_DL_LIBS})
++  endif()
+   add_test(NAME direct_test COMMAND direct_test)
+   if(NOT WIN32)
+     add_executable(font_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/font_test.c ${NXIMPORT_SOURCES})
+diff --git a/dm/peanuts/import/nx_direct.c b/dm/peanuts/import/nx_direct.c
+index 51c58eb..d14d872 100644
+--- a/dm/peanuts/import/nx_direct.c
++++ b/dm/peanuts/import/nx_direct.c
+@@ -6,6 +6,7 @@
+ #endif
+ #include "nximport.h"
+ #include "nx_internal.h"
++#include "nx_block.h"
+ #include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -40,17 +41,6 @@ static int parse_tid16(const char *s, uint64_t *out) {
+     return 0;
+ }
+
+-static int has_ncz(const NxContainer *c, char *out_name, size_t n) {
+-    for (int i = 0; i < c->n; i++) {
+-        size_t l = strlen(c->e[i].name);
+-        if (l > 4 && !strcasecmp(c->e[i].name + l - 4, ".ncz")) {
+-            if (out_name && n) snprintf(out_name, n, "%s", c->e[i].name);
+-            return 1;
+-        }
+-    }
+-    return 0;
+-}
+-
+ static int crypt_supported(const NxNca *n, int sec, int patch_ok, const char *role) {
+     int t = n->sec[sec].crypt_type;
+     if (t == 1 || t == 3 || (t == 4 && patch_ok)) return 1;
+@@ -62,18 +52,18 @@ static int crypt_supported(const NxNca *n, int sec, int patch_ok, const char *ro
+ static int open_direct_nca(NxNca *n, const NxTitle *t, const char *id, const char *role) {
+     char nm[48];
+     snprintf(nm, sizeof nm, "%s.nca", id);
+-    const NxEntry *e = id[0] ? nx_container_find(t->c, nm) : NULL;
++    const NxEntry *e = nx_direct_find(t->c, id);
+     if (!e) {
+         nx_err("%s: the %s NCA %s is not in the file", leaf_of(t->c->path), role, id[0] ? nm : "(none in CNMT)");
+         return -1;
+     }
+-    if (nx_nca_open(n, t->c, e)) return -1;
++    if (nx_direct_open(n, t->c, e)) return -1;
+     if (!n->key_ok) {
+         if (n->has_rights && t->c->personal)
+             nx_err("%s: the %s NCA's ticket is personalized (its title key is wrapped for one console), which cannot be read", leaf_of(t->c->path), role);
+         else
+             nx_err("%s: the %s NCA cannot be decrypted: %s", leaf_of(t->c->path), role, n->key_why);
+-        nx_nca_close(n);
++        nx_direct_close(n);
+         return -1;
+     }
+     return 0;
+@@ -217,7 +207,7 @@ static void extract_control_nacp(const NxTitle *t, const char *ver_dir) {
+             nx_node_free(root);
+         }
+     }
+-    nx_nca_close(&ctrl);
++    nx_direct_close(&ctrl);
+ }
+
+ static int valid_manifest_path(const char *p) {
+@@ -278,9 +268,7 @@ int nximport_extract_exefs(const char *out_dir, const char **inputs, int n_input
+         if (atomic_load(&nx_stop)) NX_FAIL("the import was stopped");
+         src[i].path = inputs[i];
+         if (nx_container_open_rt(&src[i].c, inputs[i], -1)) goto fail;
+-        char ncz[256] = "";
+-        if (has_ncz(&src[i].c, ncz, sizeof ncz))
+-            NX_FAIL("%s is a compressed dump (NSZ / XCZ: it holds %s), which cannot be read directly: import it to a .nup", leaf_of(inputs[i]), ncz);
++        if (nx_direct_check(&src[i].c)) goto fail;
+         if (nx_container_titles(&src[i].c, &src[i].ts, &src[i].n)) goto fail;
+     }
+
+@@ -355,10 +343,10 @@ int nximport_extract_exefs(const char *out_dir, const char **inputs, int n_input
+             NxNca dn; memset(&dn, 0, sizeof dn);
+             if (open_direct_nca(&dn, t, t->data, "add-on data")) goto fail;
+             int ds = nx_nca_find_section(&dn, NX_FS_ROMFS);
+-            if (ds < 0) { nx_nca_close(&dn); continue; }   // metadata-only DLC with no RomFS (unlock key)
+-            if (!crypt_supported(&dn, ds, 0, "add-on") || nx_sec_prepare(&dn, ds)) { nx_nca_close(&dn); goto fail; }
++            if (ds < 0) { nx_direct_close(&dn); continue; }   // metadata-only DLC with no RomFS (unlock key)
++            if (!crypt_supported(&dn, ds, 0, "add-on") || nx_sec_prepare(&dn, ds)) { nx_direct_close(&dn); goto fail; }
+             NxNode *dt = nx_romfs_tree(&dn, ds);
+-            nx_nca_close(&dn);
++            nx_direct_close(&dn);
+             if (!dt) goto fail;
+             nx_node_free(dt);
+             if (naoc == aoc_cap) {
+@@ -457,8 +445,8 @@ int nximport_extract_exefs(const char *out_dir, const char **inputs, int n_input
+     rc = 0;
+ fail:
+     if (stage[0]) rm_tree_best_effort(stage);
+-    if (has_upd_prog) nx_nca_close(&upd_prog);
+-    if (has_base_prog) nx_nca_close(&base_prog);
++    if (has_upd_prog) nx_direct_close(&upd_prog);
++    if (has_base_prog) nx_direct_close(&base_prog);
+     if (src) {
+         for (int i = 0; i < n_inputs; i++) {
+             free(src[i].ts);
+@@ -548,8 +536,8 @@ static int build_flat_index(NxRomfs *r, const NxNode *root) {
+
+ void nximport_romfs_close(NxRomfs *r) {
+     if (!r) return;
+-    if (r->has_upd) nx_nca_close(&r->upd);
+-    if (r->has_base) nx_nca_close(&r->base);
++    if (r->has_upd) nx_direct_close(&r->upd);
++    if (r->has_base) nx_direct_close(&r->base);
+     for (int i = 0; i < r->nc; i++) {
+         free(r->ts[i]);
+         nx_container_close(&r->c[i]);
+@@ -588,9 +576,7 @@ NxRomfs *nximport_romfs_open(const char *spec) {
+         NxContainer *c = &r->c[r->nc];
+         if (nx_container_open_rt(c, p, -1)) { c->fd = -1; goto fail; }
+         r->nc++;
+-        char ncz[256] = "";
+-        if (has_ncz(c, ncz, sizeof ncz))
+-            NX_FAIL("%s is a compressed dump (NSZ / XCZ: %s), which cannot be read directly", leaf_of(p), ncz);
++        if (nx_direct_check(c)) goto fail;
+         if (nx_container_titles(c, &r->ts[r->nc - 1], &r->nts[r->nc - 1])) goto fail;
+     }
+     if (!r->nc) NX_FAIL("no file in dump spec");
+diff --git a/dm/peanuts/import/nx_internal.h b/dm/peanuts/import/nx_internal.h
+index e99dee5..c871e4e 100644
+--- a/dm/peanuts/import/nx_internal.h
++++ b/dm/peanuts/import/nx_internal.h
+@@ -70,8 +70,8 @@ typedef struct NxSection {
+     NxSparse *sparse;            // PEANUTS: the sparse layer's table (nx_nca_open), below everything else
+     NxCheck *check;              // not NULL: every raw read is checked against the section's hash layers (nx_sec_verify)
+ } NxSection;
+-// An NCA whose bytes come from somewhere else than a plain file (an NCZ, nx_ncz.c): the reader asks it instead of reading fd. Set only by the importer
+-// (nximport.c); the run-time reader's copy of this file never has one.
++// An NCA whose bytes come from somewhere else than a plain file (an NCZ, nx_ncz.c): the reader asks it instead of reading fd. Direct handles can also
++// own a block store when built with DM_NCZ_DIRECT.
+ typedef struct NxStore {
+     uint64_t size;   // the NCA's size
+     // the NCA's bytes [off, off + len) as the original NCA holds them (encrypted where it was): 0 ok
+@@ -163,7 +163,7 @@ extern int nx_program, nx_program_max;   // the program index a base's and an up
+ int nx_container_titles(NxContainer *c, NxTitle **out, int *count);   // every CNMT in the container (malloc'd array)
+ int nx_title_control(const NxTitle *t, NxNca *control);               // opens the control NCA (-1 none)
+
+-// ---- NCZ (nx_ncz.c, the importer only): an NCA compressed by nsz and its kin, the content of an NSZ or XCZ. The first 0x4000 bytes are the NCA's
++// ---- NCZ (nx_ncz.c): an NCA compressed by nsz and its kin, the content of an NSZ or XCZ. The first 0x4000 bytes are the NCA's
+ // own, the rest its decrypted body as zstd, solid (one stream) or in blocks; with the key and counter of every encrypted range, so the original NCA is
+ // rebuilt byte for byte (the bytes encrypted again). A block NCZ is read where it is; a solid one is unpacked once into a temporary file first.
+ typedef struct NxNcz NxNcz;
+diff --git a/dm/peanuts/import/nx_ncz.c b/dm/peanuts/import/nx_ncz.c
+index 89d2a38..b7e38c7 100644
+--- a/dm/peanuts/import/nx_ncz.c
++++ b/dm/peanuts/import/nx_ncz.c
+@@ -1,5 +1,5 @@
+-// libnximport: NCZ, an NCA compressed with zstd, the content of an NSZ (a PFS0) or an XCZ (an XCI); nx_internal.h "NCZ". The importer only: the
+-// run-time reader (dm/peanuts/peanuts_nsp.c) still refuses compressed dumps.
++// libnximport: NCZ, an NCA compressed with zstd, the content of an NSZ (a PFS0) or an XCZ (an XCI); nx_internal.h "NCZ". Direct builds can use
++// the block reader without linking the solid-stream unpacker or the import verifier.
+ // The layout, as nsz writes it (github.com/nicoboss/nsz, docs/formats.md and nsz/Decompressor.py; MIT), written here from that description:
+ //   0x0000  the NCA's first 0x4000 bytes as they are (its header, encrypted)
+ //   0x4000  "NCZSECTN", u64 count, then count entries of 0x40: u64 offset, u64 size (a range of the NCA), u64 crypto type, u64 0, the key (16), the
+@@ -273,6 +273,7 @@ static uint64_t st_unit_end(NxStore *s, uint64_t off) {
+     return e >= z->nca - NCZ_HEAD ? z->nca : NCZ_HEAD + e;
+ }
+
++#ifndef NX_NCZ_READER_ONLY
+ // ---------------------------------------------------------------- unpacking (solid) and checking (block)
+ static int stopped(void) { if (atomic_load(&nx_stop)) { nx_err("the import was stopped"); return 1; } return 0; }
+
+@@ -483,3 +484,4 @@ int nx_ncz_prepare(NxNcz *z, const char *tmp_dir, uint8_t sha[32], void (*tick)(
+     }
+     return check_blocks(z, sha, tick, user);
+ }
++#endif
+diff --git a/dm/peanuts/import/nximport.h b/dm/peanuts/import/nximport.h
+index dcf5b09..a191676 100644
+--- a/dm/peanuts/import/nximport.h
++++ b/dm/peanuts/import/nximport.h
+@@ -86,8 +86,9 @@ NXIMPORT_API int nximport_verify_nup(const char *nup, int (*entry)(void *user, c
+ NXIMPORT_API int nximport_nup_extract(const char *nup, const char *path, const char *out_file);
+
+ // ---- NSP Direct Stage 2: ExeFS-only extraction and direct encrypted RomFS reader ----
+-// Extracts only ExeFS (and control.nacp when present) for base_title_id from uncompressed NSP/XCI inputs into out_dir,
+-// validates that the RomFS and any add-ons can be read directly at run time (refusing NSZ/XCZ, personalized tickets,
++// Extracts only ExeFS (and control.nacp when present) for base_title_id from NSP/XCI inputs into out_dir.
++// DM_NCZ_DIRECT additionally accepts block NSZ/XCZ. Validate that the RomFS and any add-ons can be read
++// directly at run time (refusing solid streams, personalized tickets,
+ // AES-XTS, or missing base for a BKTR patch), and writes out_dir/nsp-direct.tsv. Zero RomFS bytes are copied.
+ NXIMPORT_API int nximport_extract_exefs(const char *out_dir, const char **inputs, int n_inputs, const char *base_title_id,
+                                         void (*progress)(void *user, const char *step, long long done, long long total), void *user);
+diff --git a/dm/peanuts/import/tests/direct_test.c b/dm/peanuts/import/tests/direct_test.c
+index 10e2741..9b34a35 100644
+--- a/dm/peanuts/import/tests/direct_test.c
++++ b/dm/peanuts/import/tests/direct_test.c
+@@ -8,6 +8,10 @@
+ #include "nximport.h"
+ #include "nx_internal.h"
+ #include "nsp_fixture.h"
++#if defined(DM_NCZ_DIRECT) && defined(DM_NSP_DIRECT)
++#include "ncz_fixture.h"
++#include "../../peanuts_nsp.h"
++#endif
+
+ static int fails, checks;
+ #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  FAIL "); } else printf("  ok   "); printf(__VA_ARGS__); printf("\n"); } while (0)
+@@ -116,6 +120,32 @@ static int export_fixture(const char *dir) {
+     return 0;
+ }
+
++#if defined(DM_NCZ_DIRECT) && defined(DM_NSP_DIRECT)
++// Compare the live host's view (including its shared block cache) with the plain image.
++static int same_host(const char *plain, const char *blocks, uint64_t tid, const char *build) {
++    char why[512] = "";
++    romfs_img *a = pn_nsp_open(plain, tid, build, why, sizeof why);
++    romfs_img *b = pn_nsp_open(blocks, tid, build, why, sizeof why);
++    int ok = a && b && a->n == b->n;
++    for (uint64_t i = 0; ok && i < a->n; ++i) {
++        const img_ent *x = a->e + i, *y = b->e + i;
++        ok = x->type == y->type && x->b == y->b && x->nlen == y->nlen &&
++             !memcmp(a->names + x->name, b->names + y->name, x->nlen);
++        if (!x->type) continue;
++        uint8_t l[8191], r[8191];
++        for (uint64_t end = x->b; ok && end;) {
++            size_t n = end < sizeof l ? end : sizeof l;
++            end -= n;
++            ok = pn_nsp_read(a, x, end, l, n) && pn_nsp_read(b, y, end, r, n) && !memcmp(l, r, n);
++        }
++    }
++    if (!ok) fprintf(stderr, "host mismatch: %s\n", why);
++    romfs_image_close(a);
++    romfs_image_close(b);
++    return ok;
++}
++#endif
++
+ int main(int argc, char **argv) {
+     if (argc == 3 && !strcmp(argv[1], "--export-fixture")) return export_fixture(argv[2]);
+     char dir[512];
+@@ -188,6 +218,35 @@ int main(int argc, char **argv) {
+     snprintf(spec, sizeof spec, "nsp:%s|aoc/1", dlc1.path);
+     CHECK(!verify_romfs_files(spec, dlc1.f, dlc1.nf), "DLC add-on 1: every file matches fixture");
+
++#if defined(DM_NCZ_DIRECT) && defined(DM_NSP_DIRECT)
++    setenv("DM_NX_KEYS", keys, 1);
++    char paths[5][600], original[1400], out_block[600];
++    const char *files[] = { comp.base, comp.upd, dlc1.path, card.base, plain.base };
++    const char *names[] = { "base.nsz", "update.nsz", "dlc.nsz", "card.xcz", "solid.nsz" };
++    for (int i = 0; i < 5; i++) {
++        snprintf(paths[i], sizeof paths[i], "%s/%s", dir, names[i]);
++        NzOpt opt = { .bexp = i == 4 ? 0 : 14, .real = zl_ok() };
++        CHECK(!nz_convert(files[i], paths[i], &opt), "create %s", names[i]);
++    }
++    const char *inputs[] = { paths[0], paths[1], paths[2] };
++    snprintf(out_block, sizeof out_block, "%s/direct_blocks", dir);
++    CHECK(!nximport_extract_exefs(out_block, inputs, 3, tid, NULL, NULL), "block ExeFS with update and DLC (%s)", nximport_last_error());
++    snprintf(original, sizeof original, "nsp:%s|%s", comp.base, comp.upd);
++    snprintf(spec, sizeof spec, "nsp:%s|%s", paths[0], paths[1]);
++    CHECK(!verify_romfs_files(spec, comp.uf, comp.nuf), "NSZ update + LZ4 base, every file");
++    CHECK(same_host(original, spec, TID, comp.ubuild), "live NSZ host, reverse reads");
++    snprintf(original, sizeof original, "nsp:%s|aoc/1", dlc1.path);
++    snprintf(spec, sizeof spec, "nsp:%s|aoc/1", paths[2]);
++    CHECK(!verify_romfs_files(spec, dlc1.f, dlc1.nf), "block DLC, every file");
++    CHECK(same_host(original, spec, TID, NULL), "live NSZ DLC");
++    snprintf(original, sizeof original, "nsp:%s|%s", card.base, card.upd);
++    snprintf(spec, sizeof spec, "nsp:%s|%s", paths[3], card.upd);
++    CHECK(!verify_romfs_files(spec, card.uf, card.nuf), "XCZ with plain update, every file");
++    CHECK(same_host(original, spec, TID, card.ubuild), "live XCZ host");
++    const char *solid[] = { paths[4] };
++    CHECK(nximport_extract_exefs(out_block, solid, 1, tid, NULL, NULL) && strstr(nximport_last_error(), "compressed dump"), "solid NSZ requests normal import");
++#endif
++
+     // Multithreaded concurrent reads over LZ4 compressed RomFS
+     snprintf(spec, sizeof spec, "nsp:%s|%s", comp.base, comp.upd);
+     NxRomfs *mr = nximport_romfs_open(spec);
+diff --git a/dm/peanuts/peanuts_nsp.c b/dm/peanuts/peanuts_nsp.c
+index 0b54afd..13523e1 100644
+--- a/dm/peanuts/peanuts_nsp.c
++++ b/dm/peanuts/peanuts_nsp.c
+@@ -10,6 +10,7 @@
+ #include <strings.h>
+ #include "import/nximport.h"
+ #include "import/nx_internal.h"
++#include "import/nx_block.h"
+
+ typedef struct pn_nsp {
+     NxContainer c[PN_NSP_FILES]; int nc;
+@@ -38,8 +39,8 @@ static pn_nsp_shared *g_shared[PN_NSP_MAX_SHARED];
+
+ static void nsp_destroy(pn_nsp *a) {
+     if (!a) return;
+-    if (a->has_upd) nx_nca_close(&a->upd);    // before its base: the cache's entries of both go with their tables
+-    if (a->has_base) nx_nca_close(&a->base);
++    if (a->has_upd) nx_direct_close(&a->upd);    // before its base: the cache's entries of both go with their tables
++    if (a->has_base) nx_direct_close(&a->base);
+     for (int i = 0; i < a->nc; i++) { free(a->ts[i]); nx_container_close(&a->c[i]); }
+ }
+
+@@ -92,14 +93,14 @@ static int keys_ready(char *why, size_t wn) {
+
+ static int open_nca(NxNca *n, const NxTitle *t, const char *id, const char *role, char *why, size_t wn) {
+     char nm[48]; snprintf(nm, sizeof nm, "%s.nca", id);
+-    const NxEntry *e = id[0] ? nx_container_find(t->c, nm) : NULL;
++    const NxEntry *e = nx_direct_find(t->c, id);
+     if (!e) { snprintf(why, wn, "%s: the %s NCA %s is not in the file", leaf(t->c->path), role, id[0] ? nm : "(none in its title metadata)"); return -1; }
+-    if (nx_nca_open(n, t->c, e)) { snprintf(why, wn, "%s: %s", leaf(t->c->path), nximport_last_error()); return -1; }
++    if (nx_direct_open(n, t->c, e)) { snprintf(why, wn, "%s: %s", leaf(t->c->path), nximport_last_error()); return -1; }
+     if (!n->key_ok) {
+         if (n->has_rights && t->c->personal)
+             snprintf(why, wn, "%s: the %s NCA's ticket is personalized (its title key is wrapped for one console), which is not read", leaf(t->c->path), role);
+         else snprintf(why, wn, "%s: the %s NCA cannot be decrypted: %s", leaf(t->c->path), role, n->key_why);
+-        nx_nca_close(n); return -1;
++        nx_direct_close(n); return -1;
+     }
+     return 0;
+ }
+@@ -200,8 +201,7 @@ romfs_img *pn_nsp_open(const char *spec, uint64_t title_id, const char *main_bui
+         if (isfd && fcntl(fd, F_GETFD) < 0) { e = EBADF; BAD("%s: descriptor %d is not open", p, fd); }
+         if (nx_container_open_rt(c, p, isfd ? fd : -1)) { c->fd = -1; e = errno == ENOENT ? ENOENT : EINVAL; BAD("%s", nximport_last_error()); }
+         a->nc++;
+-        for (int k = 0; k < c->n; k++) { size_t l = strlen(c->e[k].name); if (l > 4 && !strcasecmp(c->e[k].name + l - 4, ".ncz"))
+-            BAD("%s is a compressed dump (NSZ / XCZ: it holds %s), which is not read where it is: import it to a .nup, or use the NSP / XCI", leaf(p), c->e[k].name); }
++        if (nx_direct_check(c)) BAD("%s: %s", leaf(p), nximport_last_error());
+         if (nx_container_titles(c, &a->ts[a->nc - 1], &a->nts[a->nc - 1])) BAD("%s: %s", leaf(p), nximport_last_error());
+     }
+     if (!a->nc) BAD("no file in the dump spec");
+diff --git a/dm/peanuts/peanuts_nsp.h b/dm/peanuts/peanuts_nsp.h
+index 14c508c..e12b64f 100644
+--- a/dm/peanuts/peanuts_nsp.h
++++ b/dm/peanuts/peanuts_nsp.h
+@@ -15,8 +15,8 @@
+ //   nsp:<file>[|<file>...]|aoc/<index>  add-on content <index>: the add-on title whose ID's low 12 bits are the index (as a .nup's "aoc/<index>")
+ // <file> is a path, or fd:<n>/<name> for descriptor n (a dump picked with the system file picker; <name> is only for messages), as dm/host/nup_image.h's
+ // nup_fd_spec. A path cannot hold '|'. At most PN_NSP_FILES files.
+-// The keys file (prod.keys; a title.keys beside it is read too) is named by DM_NX_KEYS. Without it, with keys that do not open the dumps, with a compressed
+-// dump (NSZ / XCZ), a personalized ticket, an encryption the importer does not read, or dumps of another title or version than the running game, the open
++// The keys file (prod.keys; a title.keys beside it is read too) is named by DM_NX_KEYS. Without it, with keys that do not open the dumps, with a solid stream
++// or a block NSZ/XCZ in a build without DM_NCZ_DIRECT, a personalized ticket, an encryption the importer does not read, or dumps of another title or version than the running game, the open
+ // fails with the reason in why and nothing is mounted.
+ //
+ // Built into the host where DM_NSP_DIRECT is defined (the Android host: android/host/CMakeLists.txt, with the importer's three reader files). Elsewhere the
+diff --git a/dm/peanuts/import/nx_block.h b/dm/peanuts/import/nx_block.h
+new file mode 100644
+index 0000000..e87d746
+--- /dev/null
++++ b/dm/peanuts/import/nx_block.h
+@@ -0,0 +1,80 @@
++// Shared by the importer and live host. A direct handle owns its block store.
++// Solid streams require a full unpack, so leave them on the normal import path.
++#pragma once
++#include "nx_internal.h"
++#include <stdio.h>
++#include <string.h>
++#include <strings.h>
++
++static int nx_direct_check(const NxContainer *c) {
++    for (int i = 0; i < c->n; ++i) {
++        const NxEntry *e = &c->e[i];
++        size_t l = strlen(e->name);
++        if (l <= 4 || strcasecmp(e->name + l - 4, ".ncz")) continue;
++#ifdef DM_NCZ_DIRECT
++        NxNcz *z;
++        if (nx_ncz_open(&z, c, e)) {
++            char why[512];
++            snprintf(why, sizeof why, "%s", nximport_last_error());
++            nx_err("NSZ / XCZ: %s: %s", e->name, why);
++            return -1;
++        }
++        int solid = nx_ncz_solid(z);
++        nx_ncz_close(z);
++        if (!solid) continue;
++#endif
++        nx_err("compressed dump (NSZ / XCZ: %s) requires .nup import", e->name);
++        return -1;
++    }
++    return 0;
++}
++
++static const NxEntry *nx_direct_find(const NxContainer *c, const char *id) {
++    char name[48];
++    if (!*id) return NULL;
++    snprintf(name, sizeof name, "%s.nca", id);
++    const NxEntry *e = nx_container_find(c, name);
++#ifdef DM_NCZ_DIRECT
++    if (!e) {
++        snprintf(name, sizeof name, "%s.ncz", id);
++        e = nx_container_find(c, name);
++    }
++#endif
++    return e;
++}
++
++static int nx_direct_open(NxNca *n, const NxContainer *c, const NxEntry *e) {
++#ifdef DM_NCZ_DIRECT
++    size_t len = strlen(e->name);
++    if (len > 4 && !strcasecmp(e->name + len - 4, ".ncz")) {
++        NxNcz *z;
++        if (nx_ncz_open(&z, c, e)) return -1;
++        if (nx_ncz_solid(z)) {
++            nx_err("solid compressed dump requires .nup import");
++            nx_ncz_close(z);
++            return -1;
++        }
++        if (nx_nca_open_store(n, c, e, nx_ncz_store(z))) {
++            nx_ncz_close(z);
++            return -1;
++        }
++        if (n->key_ok && !nx_ncz_keys(z, n->key_raw)) {
++            nx_err("%s: compressed content key mismatch", e->name);
++            nx_nca_close(n);
++            nx_ncz_close(z);
++            return -1;
++        }
++        return 0;
++    }
++#endif
++    return nx_nca_open(n, c, e);
++}
++
++static void nx_direct_close(NxNca *n) {
++    nx_nca_close(n);
++#ifdef DM_NCZ_DIRECT
++    // NxStore is the first member of NxNcz. Plain NCAs have a null store.
++    nx_ncz_close((NxNcz *)n->store);
++    n->store = NULL;
++#endif
++}

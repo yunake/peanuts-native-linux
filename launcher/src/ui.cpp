@@ -717,7 +717,11 @@ static void screen_settings() {
     link_row("Firmware (fonts)", is_file(P.data + "/firmware/fonts/standard.ttf") ? C.get("firmware") : std::string(), w, [] {
         browse("Choose your firmware folder or .zip", C.get("firmware").empty() ? home() : C.get("firmware"), false, {".zip", "/"}, [](const std::string &p) { C.set("firmware", p); g_job = extract_fonts_job(p); g_job_tid.clear(); go(Screen::Build); g_focus_first = true; }); });
     link_row("Build folder", builds_root(), w, [] { browse("Choose where builds are kept", builds_root(), true, {}, [](const std::string &p) { C.set("builds_dir", p); LIB.refresh_builds(); }); });
+#ifdef DM_NCZ_DIRECT
+    if (toggle_row("Load originals directly", "Keep files and keys. Supports NSP, XCI and block NSZ / XCZ. Solid files use .nup.", C.on("nsp_direct", false), w))
+#else
     if (toggle_row("Load NSP / XCI directly", "Keep original files and keys in place. Compressed games use a full .nup.", C.on("nsp_direct", false), w))
+#endif
         C.set("nsp_direct", C.on("nsp_direct", false) ? "0" : "1");
     section("Play defaults");
     { std::string v = C.get("layout", "switch");

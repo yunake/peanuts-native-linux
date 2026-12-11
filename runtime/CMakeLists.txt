@@ -43,6 +43,11 @@ foreach(f peanuts peanuts_nup peanuts_services peanuts_graph peanuts_frametime p
   list(APPEND HOST_C ${ROOT}/dm/peanuts/${f}.c)
 endforeach()
 set(NSP_C ${ROOT}/dm/peanuts/peanuts_nsp.c ${ROOT}/dm/peanuts/import/nx_nca.c ${ROOT}/dm/peanuts/import/nx_crypto.c ${ROOT}/dm/peanuts/import/nx_lz4.c)
+option(DM_NCZ_DIRECT "Read block-compressed game files" OFF)
+if(DM_NCZ_DIRECT)
+  list(APPEND NSP_C ${ROOT}/dm/peanuts/import/nx_ncz.c)
+  set_source_files_properties(${ROOT}/dm/peanuts/import/nx_ncz.c PROPERTIES COMPILE_DEFINITIONS NX_NCZ_READER_ONLY)
+endif()
 set_source_files_properties(${NSP_C} PROPERTIES COMPILE_OPTIONS -O2)
 list(APPEND HOST_C ${NSP_C})
 # Peanuts Co-op (local wireless over the internet): dm/peanuts/coop since 0.1.10, dm/third_party/pokopia-coop before
@@ -95,6 +100,9 @@ add_custom_command(OUTPUT ${SCHEMA_H} COMMAND ${Python3_EXECUTABLE} ${PROFILE_DI
 
 # ---- The host: compiled as the Android build (-D__ANDROID__: the Bionic/Vulkan paths), against the shim's NDK headers ----
 add_library(nxhost STATIC ${HOST_C} ${GFX_C} ${ASM_OUT} ${PROFILE_DIR}/profile_rt.c ${SCHEMA_H})
+if(DM_NCZ_DIRECT)
+  target_compile_definitions(nxhost PRIVATE DM_NCZ_DIRECT)
+endif()
 target_include_directories(nxhost BEFORE PRIVATE ${SHIM})
 target_include_directories(nxhost PRIVATE ${GEN_INC} ${GEN} ${PROFILE_DIR} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config
   ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${COOP_DIR} ${PNL_PREFIX}/include)

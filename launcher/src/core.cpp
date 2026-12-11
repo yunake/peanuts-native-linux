@@ -457,14 +457,18 @@ std::shared_ptr<Job> build_job(const Game &g0, bool force) {
                 bool eligible = true;
                 for (size_t i = 2; i < argv.size(); ++i) {
                     auto ext = lower(argv[i]);
-                    if (!ext.ends_with(".nsp") && !ext.ends_with(".xci")) eligible = false;
+                    bool supported = ext.ends_with(".nsp") || ext.ends_with(".xci");
+#ifdef DM_NCZ_DIRECT
+                    supported |= ext.ends_with(".nsz") || ext.ends_with(".xcz");
+#endif
+                    if (!supported) eligible = false;
                     if (std::find(files.begin(), files.end(), argv[i]) == files.end()) files.push_back(argv[i]);
                 }
                 if (eligible) {
                     std::string dir = g.build_dir + "/direct [" + g.tid + "]";
                     std::vector<std::string> cmd = {P.bin + "/nximport_cli", "--keys", C.get("keys"), "exefs", dir, g.tid};
                     cmd.insert(cmd.end(), files.begin(), files.end());
-                    j.set_phase("Reading code from NSP / XCI");
+                    j.set_phase("Reading game code");
                     bool compressed = false;
                     int rc = job_run(j, cmd, env, [&](Job &, const std::string &line) {
                         if (line.find("compressed dump") != std::string::npos) compressed = true;

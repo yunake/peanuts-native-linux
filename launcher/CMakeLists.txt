@@ -9,6 +9,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 add_executable(peanuts-native src/ui.cpp src/core.cpp src/extras.cpp src/steam.cpp src/mii_render.cpp
   ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp ${IMGUI_DIR}/imgui_tables.cpp ${IMGUI_DIR}/imgui_widgets.cpp
   ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp)
+option(DM_NCZ_DIRECT "Offer block-compressed games for direct loading" OFF)
+if(DM_NCZ_DIRECT)
+  target_compile_definitions(peanuts-native PRIVATE DM_NCZ_DIRECT)
+endif()
 target_include_directories(peanuts-native PRIVATE src ${IMGUI_DIR} ${STB_DIR} ${SDL_PREFIX}/include)
 target_link_directories(peanuts-native PRIVATE ${SDL_PREFIX}/lib)
 target_compile_options(peanuts-native PRIVATE -O2 -g -Wall -Wno-unused-function)

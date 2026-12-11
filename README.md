@@ -23,6 +23,21 @@ The game reads its data from the original files. Keep the base, update, DLC and 
 Compressed inputs and embedded updates that differ from your selection use a full `.nup`. Changing this setting only
 affects future builds. Rebuilding does not delete old `.nup` files. Mods that import assets from a `.nup` still need one.
 
+**Experimental compressed loading** requires a separate build. Run the usual arm64 build with
+`UPSTREAM_REF=0aa7a8dbda9d9314033239b3be1ef3b5f0c78775 PNL_NCZ_DIRECT=1` in the environment.
+This applies [the upstream reader patch](scripts/direct-ncz.patch) to the build copy and enables the importer,
+launcher and game runtime together. Enable **Load originals directly** in Settings. Block NSZ and XCZ
+support random reads. Solid streams still require a normal import. Keep the original files in place.
+The reader has been tested on arm64 Linux with synthetic fixtures and game data. Gameplay is unverified.
+
+To test the patch separately, apply it at the root of that Peanuts Native revision, then run
+
+```sh
+cmake -S dm/peanuts/import -B build -DDM_NCZ_DIRECT=ON
+cmake --build build --target direct_test ncz_test
+ctest --test-dir build -R '^(direct_test|ncz_test)$' --output-on-failure
+```
+
 **Max clocks:** Settings → *Set up max clocks* installs a tiny root helper once (`/etc/peanuts-native/pn-clocks` and a sudoers rule
 for your user only), so every game runs with the CPU on the performance governor at its top frequency and the GPU at its top frequency,
 and both go back to normal when the game ends. On by default; per game in Game settings. If no password prompt appears (Game Mode has none),

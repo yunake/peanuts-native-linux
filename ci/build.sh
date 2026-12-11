@@ -4,6 +4,7 @@
 #
 #   ci/build.sh <version> <out folder>
 #     env: UPSTREAM_REF   the igawa6/peanuts-native commit or branch to build (default: its default branch)
+#          PNL_NCZ_DIRECT=1  opt into the experimental block NSZ / XCZ reader (see README)
 #          COMPANIONS_REF the igawa6/eden-duo-companions commit (default: its default branch)
 #          W              the work folder (default: ./work)
 # Writes <out>/PeanutsNative-aarch64.AppImage, its .sha256, <out>/upstream.txt (the commits built) and <out>/notes.md.
@@ -35,6 +36,11 @@ git clone -q --filter=blob:none https://github.com/igawa6/peanuts-native.git "$W
 ( cd "$W/pn" && git checkout -q "${UPSTREAM_REF:-HEAD}" )
 UP=$(cd "$W/pn" && git rev-parse HEAD); UP_DATE=$(cd "$W/pn" && git log -1 --format=%cs); PNV=$(cat "$W/pn/peanuts/VERSION")
 echo "Peanuts Native $PNV, $UP ($UP_DATE)"
+NCZ=OFF
+if [ "${PNL_NCZ_DIRECT:-0}" = 1 ]; then
+    git -C "$W/pn" apply "$HERE/scripts/direct-ncz.patch"
+    NCZ=ON
+fi
 python3 "$HERE/scripts/patch_upstream.py" "$W/pn"
 
 say "the shader translator again, from the port's edits of its source (scripts/patch_upstream.py ryu_fmz)"
@@ -80,17 +86,17 @@ rm -rf "$W/ffmpeg" && mkdir -p "$W/ffmpeg" && tar xJf "$DL/ffmpeg-7.1.2.tar.xz" 
 cp /usr/lib/aarch64-linux-gnu/libz.a "$PFX/lib/"
 
 say "the game player (peanuts-run, peanuts-bottom)"
-cmake -S "$HERE/runtime" -B "$W/rt" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DPN_SRC="$W/pn" -DPNL_PREFIX="$PFX" >/dev/null
+cmake -S "$HERE/runtime" -B "$W/rt" -DDM_NCZ_DIRECT="$NCZ" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DPN_SRC="$W/pn" -DPNL_PREFIX="$PFX" >/dev/null
 cmake --build "$W/rt" -j"$J"
 
 say "the launcher (peanuts-native)"
 [ -d "$W/imgui" ] || git clone -q --depth 1 --branch v1.92.5 https://github.com/ocornut/imgui.git "$W/imgui"
 [ -d "$W/stb" ] || git clone -q --depth 1 https://github.com/nothings/stb.git "$W/stb"
-cmake -S "$HERE/launcher" -B "$W/la" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=Release -DIMGUI_DIR="$W/imgui" -DSTB_DIR="$W/stb" -DSDL_PREFIX="$PFX" >/dev/null
+cmake -S "$HERE/launcher" -B "$W/la" -DDM_NCZ_DIRECT="$NCZ" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=Release -DIMGUI_DIR="$W/imgui" -DSTB_DIR="$W/stb" -DSDL_PREFIX="$PFX" >/dev/null
 cmake --build "$W/la" -j"$J"
 
 say "the importer (nximport_cli)"
-cmake -S "$W/pn/dm/peanuts/import" -B "$W/imp" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake -S "$W/pn/dm/peanuts/import" -B "$W/imp" -DDM_NCZ_DIRECT="$NCZ" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=Release >/dev/null
 cmake --build "$W/imp" -j"$J" --target nximport_cli nximport
 
 say "Python 3.14 with the packer's packages"
