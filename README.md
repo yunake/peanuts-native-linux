@@ -38,6 +38,15 @@ cmake --build build --target direct_test ncz_test
 ctest --test-dir build -R '^(direct_test|ncz_test)$' --output-on-failure
 ```
 
+For a solid NSZ, the optional offline tool needs Python 3 and the `zstandard` module.
+Run `python3 scripts/reblock_nsz.py source.nsz seekable.nsz` on a filesystem that supports hard links.
+Use a separate output directory if the launcher scans the source folder. The tool writes a new NSZ
+with independent 1 MiB blocks, without unpacking a full game to disk. Allow room for both files.
+The output can be larger. Never discard the source on the strength of a conversion alone. This only
+changes compression and does not verify game signatures. It accepts PFS0 NSZ with standard NCZ sections
+and one Zstandard frame per solid entry. It does not convert solid XCZ. Run `python3 tests/reblock_nsz.py`
+for the synthetic round-trip, damaged input and overwrite checks.
+
 **Max clocks:** Settings → *Set up max clocks* installs a tiny root helper once (`/etc/peanuts-native/pn-clocks` and a sudoers rule
 for your user only), so every game runs with the CPU on the performance governor at its top frequency and the GPU at its top frequency,
 and both go back to normal when the game ends. On by default; per game in Game settings. If no password prompt appears (Game Mode has none),
