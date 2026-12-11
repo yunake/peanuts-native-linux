@@ -115,7 +115,7 @@ struct Game {
     bool version_supported = false;
     const CatalogEntry *cat = nullptr;
     // its build
-    std::string build_dir, pack_dir, nup;   // pack_dir / nup empty: not built
+    std::string build_dir, pack_dir, nup, direct_manifest;
     std::string built_version;
     std::string icon_path;
     GameState state = GameState::Unsupported;

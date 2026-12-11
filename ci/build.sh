@@ -91,7 +91,7 @@ cmake --build "$W/la" -j"$J"
 
 say "the importer (nximport_cli)"
 cmake -S "$W/pn/dm/peanuts/import" -B "$W/imp" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$CLANG_TC" -DCMAKE_BUILD_TYPE=Release >/dev/null
-cmake --build "$W/imp" -j"$J" --target nximport_cli
+cmake --build "$W/imp" -j"$J" --target nximport_cli nximport
 
 say "Python 3.14 with the packer's packages"
 fetch https://github.com/astral-sh/python-build-standalone/releases/download/20261123/cpython-3.14.10+20261123-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz py.tar.gz

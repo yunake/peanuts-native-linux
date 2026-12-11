@@ -9,6 +9,12 @@ import sys
 from pathlib import Path
 
 EDITS = [
+    # Direct updates only extract updates/<version>/exefs. Recognize them as dumps in
+    # the PC wrapper too, so it still sets up the game's native decoders.
+    ("peanuts/scripts/peanuts_build.py",
+     "    return (d / 'base' / 'exefs').is_dir() or (d / 'exefs').is_dir()",
+     "    return (d / 'nsp-direct.tsv').is_file() or (d / 'base' / 'exefs').is_dir() or (d / 'exefs').is_dir()  # PNL"),
+
     # Vulkan: the window system's instance extensions (SDL's) instead of VK_KHR_android_surface; the loader under its runtime name
     ("dm/gfx/vk_android/vka_dev.c",
      '    if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);\n',

@@ -286,7 +286,7 @@ static std::string cache_key(const std::string &p) { struct stat st; if (stat(p.
 
 void refresh_build(Game &g) {
     g.build_dir = builds_root() + "/" + g.tid;
-    g.pack_dir.clear(); g.nup.clear(); g.built_version.clear();
+    g.pack_dir.clear(); g.nup.clear(); g.direct_manifest.clear(); g.built_version.clear();
     std::string pack = g.build_dir + "/" + g.tid + "-work/android-pack";
     std::string tsv = read_file(pack + "/pack.tsv");
     if (!tsv.empty()) {
@@ -294,7 +294,12 @@ void refresh_build(Game &g) {
         for (auto &l : split(tsv, '\n')) { auto c = split(l, '\t'); if (c.size() >= 2 && c[0] == "version") g.built_version = c[1]; if (c.size() >= 2 && c[0] == "romfs") romfs = c[1]; }
         size_t k = romfs.find(".nup:");
         std::string nup = k == std::string::npos ? "" : g.build_dir + "/" + romfs.substr(0, k + 4);
-        if (is_file(nup) && is_file(g.build_dir + "/.pnl-built")) { g.pack_dir = pack; g.nup = nup; }
+        if (is_file(g.build_dir + "/.pnl-built")) {
+            if (romfs == "nsp-direct.tsv:romfs") {
+                g.direct_manifest = g.build_dir + "/direct [" + g.tid + "]/nsp-direct.tsv";
+                if (is_file(g.direct_manifest)) g.pack_dir = pack;
+            } else if (is_file(nup)) { g.pack_dir = pack; g.nup = nup; }
+        }
     }
     if (!g.cat) g.state = GameState::Unsupported;
     else if (g.pack_dir.empty()) g.state = GameState::NeedsBuild;
@@ -436,7 +441,7 @@ std::shared_ptr<Job> build_job(const Game &g0, bool force) {
     return start_job("Building " + g.name, log, {
         [g, force](Job &j) {
             if (!engine_ok()) { j.add_line("[RED] the build engine is not ready: restart Peanuts Native"); return 1; }
-            mkdirs(g.build_dir); unlink((g.build_dir + "/.pnl-built").c_str());
+            mkdirs(g.build_dir);
             std::vector<std::string> argv = {P.python, P.engine + "/peanuts/scripts/peanuts_build.py"};
             if (g.is_nup) argv.push_back(g.base);
             else {
@@ -445,6 +450,38 @@ std::shared_ptr<Job> build_job(const Game &g0, bool force) {
                 for (auto &u : g.updates) if (u.version == g.version) argv.push_back(u.path);
                 for (auto &d : g.dlcs) argv.push_back(d);
             }
+            auto env = tool_env();
+            if (C.on("nsp_direct", false) && !g.is_nup) {
+                // An XCI may contain its own update or DLC. Pass each container once.
+                std::vector<std::string> files;
+                bool eligible = true;
+                for (size_t i = 2; i < argv.size(); ++i) {
+                    auto ext = lower(argv[i]);
+                    if (!ext.ends_with(".nsp") && !ext.ends_with(".xci")) eligible = false;
+                    if (std::find(files.begin(), files.end(), argv[i]) == files.end()) files.push_back(argv[i]);
+                }
+                if (eligible) {
+                    std::string dir = g.build_dir + "/direct [" + g.tid + "]";
+                    std::vector<std::string> cmd = {P.bin + "/nximport_cli", "--keys", C.get("keys"), "exefs", dir, g.tid};
+                    cmd.insert(cmd.end(), files.begin(), files.end());
+                    j.set_phase("Reading code from NSP / XCI");
+                    bool compressed = false;
+                    int rc = job_run(j, cmd, env, [&](Job &, const std::string &line) {
+                        if (line.find("compressed dump") != std::string::npos) compressed = true;
+                    });
+                    if (j.cancelled || (rc && !compressed)) return rc ? rc : 130;
+                    // The importer always takes the latest embedded update. Respect a different selection.
+                    auto manifest = split(read_file(dir + "/nsp-direct.tsv"), '\n');
+                    if (!rc && std::find(manifest.begin(), manifest.end(), "version\t" + std::to_string(g.version)) != manifest.end()) {
+                        argv.resize(2);
+                        argv.push_back(dir);
+                        env.push_back("DM_NX_KEYS=" + C.get("keys"));
+                        env.push_back("DM_NXIMPORT_LIB=" + dirname_of(P.bin) + "/lib/libnximport.so");
+                        j.add_line("Direct build. Keep the original game, updates, DLC and keys in place.");
+                    } else j.add_line("Compressed data or a different embedded update. Using a full .nup.");
+                } else j.add_line("Compressed input. Using a full .nup.");
+            }
+            unlink((g.build_dir + "/.pnl-built").c_str());
             argv.insert(argv.end(), {"--keys", C.get("keys"), "--nup", g.build_dir});
             if (!g.is_nup && g.version) { argv.push_back("--update"); argv.push_back(std::to_string(g.version)); }
             if (force) argv.push_back("--force-nup");
@@ -499,7 +536,7 @@ std::shared_ptr<Job> build_job(const Game &g0, bool force) {
                 if (sscanf(l.c_str(), "progress %u %u %127[^\n]", &d, &t, ph) >= 2 && t) jj.progress = (float)d / (float)t;
                 else { size_t pct = l.find('%'); if (pct != std::string::npos && pct >= 1 && pct <= 5) { float v = (float)atof(l.c_str()); if (v > 0 && v <= 100) jj.progress = v / 100.f; } }
             };
-            int rc = job_run(j, argv, tool_env(), on_line);
+            int rc = job_run(j, argv, env, on_line);
             if (rc) return rc;
             Game t = g; refresh_build(t);
             std::string pack = g.build_dir + "/" + g.tid + "-work/android-pack";
@@ -537,9 +574,10 @@ std::string latest_capture(const std::string &tid) {
     return best;
 }
 pid_t play_start(const Game &g, std::string &log_path, std::string &error, const std::string &replay) {
-    if (g.pack_dir.empty() || g.nup.empty()) { error = "This game is not built yet."; return -1; }
+    const auto &source = g.direct_manifest.empty() ? g.nup : g.direct_manifest;
+    if (g.pack_dir.empty() || source.empty()) { error = "This game is not built yet."; return -1; }
     std::string out;
-    int rc = run_capture({P.python, P.engine + "/pnl_tool.py", "launch", g.pack_dir, g.nup, P.data}, tool_env(), out);
+    int rc = run_capture({P.python, P.engine + "/pnl_tool.py", "launch", g.pack_dir, source, P.data}, tool_env(), out);
     std::vector<std::string> env; std::string save_id = g.tid;
     for (auto &l : split(out, '\n')) {
         if (l.rfind("error: ", 0) == 0) { error = l.substr(7); return -1; }
