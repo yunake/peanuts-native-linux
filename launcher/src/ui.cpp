@@ -87,7 +87,10 @@ static ImU32 alpha(ImU32 c, float a) { return (c & 0x00FFFFFF) | ((ImU32)(a * 25
 
 static void restore_focus();
 static bool nav_button(const char *id, ImVec2 size) {
+    // Custom rows draw their own focus outline. Keep ImGui's for standard buttons.
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
     bool pressed = ImGui::InvisibleButton(id, size, ImGuiButtonFlags_EnableNav);
+    ImGui::PopStyleColor();
     restore_focus();
     return pressed;
 }
@@ -320,6 +323,15 @@ static void update_offer() {
             "Update now", [] { update_start(); });
 }
 
+static void request_quit() {
+    if (g_job && g_job->running) {
+        message("Build in progress", "Finish or cancel the current job before quitting.");
+        return;
+    }
+    confirm("Quit Peanuts Native?", "Return to Steam.", "Quit", [] {
+        SDL_Event e{}; e.type = SDL_EVENT_QUIT; SDL_PushEvent(&e);
+    });
+}
 static void screen_library() {
     if (g_upd_state == 2 && !g_upd_offered && !g_message_open && !(g_job && g_job->running)) { g_upd_offered = true; update_offer(); }
     char sub[96]; auto games = LIB.snapshot(); int nsup = 0, nready = 0; for (auto &g : games) { if (g.cat) nsup++; if (g.state == GameState::Ready) nready++; }
@@ -387,7 +399,8 @@ static void screen_library() {
     }
     if (pad_pressed(ImGuiKey_GamepadFaceUp) || pad_pressed(ImGuiKey_F2)) { go(Screen::Settings); g_focus_first = true; }
     if (pad_pressed(ImGuiKey_GamepadFaceLeft) || pad_pressed(ImGuiKey_F5)) LIB.rescan();
-    hints({{"A", "Open"}, {"X", "Rescan"}, {"Y", "Settings"}});
+    if (back_pressed()) request_quit();
+    hints({{"A", "Open"}, {"X", "Rescan"}, {"Y", "Settings"}, {"B", "Quit"}});
 }
 
 // ---------- Game page ----------
@@ -587,7 +600,7 @@ static void screen_browser() {
     float listh = ds.y - ImGui::GetCursorPosY() - px(200);
     ImGui::SetCursorPosX(m);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, v4(C_PANEL));
-    ImGui::BeginChild("ents", ImVec2(w, listh), 0, 0);
+    ImGui::BeginChild("ents", ImVec2(w, listh), ImGuiChildFlags_NavFlattened);
     ImGui::PushFont(F_REG, px(24));
     bool first = true; float rw = w - px(24);
     auto row = [&](const std::string &name, int kind) -> bool {   // kind: 0 up, 1 folder, 2 file
@@ -619,10 +632,13 @@ static void screen_browser() {
     bool want_dir = B.dirs || std::find(B.exts.begin(), B.exts.end(), "/") != B.exts.end();
     if (want_dir) { if (big_button("Use this folder", px(380), true)) { auto pick = B.pick; std::string p = B.cwd; back(); g_focus_first = true; pick(p); return; } ImGui::SameLine(); }
     if (big_button("Cancel", px(260))) { back(); g_focus_first = true; return; }
-    if (back_pressed()) { if (B.cwd != "/" && !pad_pressed(ImGuiKey_Escape)) { B.cwd = dirname_of(B.cwd); g_focus_first = true; } else back(); }
+    if (back_pressed()) { back(); return; }
+    if (pad_pressed(ImGuiKey_GamepadFaceLeft) && B.cwd != "/") {
+        B.cwd = dirname_of(B.cwd); g_focus_first = true;
+    }
     if (pad_pressed(ImGuiKey_GamepadFaceUp) && want_dir) { auto pick = B.pick; std::string p = B.cwd; back(); pick(p); return; }
-    hints(want_dir ? std::initializer_list<std::pair<const char *, const char *>>{{"A", "Open"}, {"Y", "Use this folder"}, {"B", "Up"}}
-                   : std::initializer_list<std::pair<const char *, const char *>>{{"A", "Open / choose"}, {"B", "Up"}});
+    hints(want_dir ? std::initializer_list<std::pair<const char *, const char *>>{{"A", "Open"}, {"Y", "Use this folder"}, {"X", "Up"}, {"B", "Cancel"}}
+                   : std::initializer_list<std::pair<const char *, const char *>>{{"A", "Open / choose"}, {"X", "Up"}, {"B", "Cancel"}});
 }
 
 // ---------- Settings ----------
@@ -659,6 +675,18 @@ static bool choice_row(const char *label, const char *desc, const std::vector<st
     if (changed) value = opts[idx].first;
     ImGui::PopID();
     return changed;
+}
+static void detail_row(const char *label, const std::string &value, float w) {
+    ImGui::PushFont(F_SEMI, px(24));
+    ImGui::TextUnformatted(label);
+    ImGui::PopFont();
+    ImGui::PushFont(F_REG, px(20));
+    ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
+    ImGui::TextUnformatted(value.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
 }
 static void link_row(const char *label, const std::string &value, float w, std::function<void()> on) {
     ImGui::PushID(label);
@@ -734,10 +762,11 @@ static void screen_settings() {
     { int st = g_upd_state; std::string v; { std::lock_guard<std::mutex> l(g_upd_mu); v = st == 2 ? "Version " + g_upd.version + " is available (you have " + P.version + ")" : st == 3 ? "You have the newest version (" + P.version + ")" : st == 1 ? "Checking…" : st == 4 ? "Could not check: " + g_upd_why : "You have " + P.version; }
       if (st == 2) link_row("Update now", v, w, [] { update_offer(); });
       else link_row("Check for updates", v, w, [] { update_check_async(); }); }
+    if (big_button("Quit Peanuts Native", px(480))) request_quit();
     section("About");
     { std::string why; bool t = tools_ok(&why);
-      link_row("Build tools", t ? "Python 3.14, the importer, .NET 10 and spirv-val are bundled and ready" : why, w, [] {}); }
-    link_row("Logs", P.logs, w, [] {});
+      detail_row("Build tools", t ? "Python 3.14, the importer, .NET 10 and spirv-val are bundled and ready" : why, w); }
+    detail_row("Logs", P.logs, w);
     ImGui::PushFont(F_REG, px(20)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM)); ImGui::PushTextWrapPos(w);
     ImGui::TextUnformatted("Peanuts Native for Linux, built on Peanuts Native by igawa6 (a fork of Banana Native by moceure, built on nxnative by seedds) and the Eden Duo companion runtime. "
                            "GPL-3.0-or-later. It contains no Nintendo code, keys or firmware, and plays only games you dumped from your own console.");
@@ -1339,7 +1368,7 @@ static void screen_game_settings() {
           if (have) link_row(("Export save to " + emu).c_str(), "Puts this save in " + emu + " (" + emu + "'s is kept beside it as a backup)", w, [tid, dst, emu] {
               confirm("Export to " + emu + "?", "Close " + emu + " first. Its save of this game is replaced by this one; the old one is kept beside it.", "Export", [tid, dst] {
                   std::string m; bool ok = save_export(tid, dst, m); message(ok ? "Save exported" : "Not exported", m); s_dirty++; }); });
-      } else link_row("Import save from Eden", "No Eden save of this game found (Eden, yuzu, citron, sudachi, suyu, torzu). Play it once in Eden, or pick a .zip or folder below", w, [] {});
+      } else detail_row("Import save from Eden", "No Eden save of this game found (Eden, yuzu, citron, sudachi, suyu, torzu). Play it once in Eden, or pick a .zip or folder below", w);
       link_row("Import save from a .zip or folder", "An Eden save folder (right-click the game › Open Save Data Location), or a .zip exported here", w, [tid] {
           browse("Choose a save .zip or folder", home(), false, {".zip", "/"}, [tid](const std::string &p) {
               confirm("Import this save?", p + "\n\nThis game's save here is replaced (yours is backed up first).", "Import", [tid, p] {
@@ -1412,14 +1441,14 @@ static void draw_message() {
         ImGui::PushFont(F_DISP, px(36)); ImGui::TextWrapped("%s", g_message_title.c_str()); ImGui::PopFont();
         ImGui::Dummy(ImVec2(0, px(6)));
         ImGui::PushFont(F_REG, px(23)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM));
-        ImGui::BeginChild("msgtext", ImVec2(0, std::min(px(520), text_size(F_REG, 23, g_message.c_str(), w - px(60)).y + px(20))), 0, ImGuiWindowFlags_NoBackground);
+        ImGui::BeginChild("msgtext", ImVec2(0, std::min(px(520), text_size(F_REG, 23, g_message.c_str(), w - px(60)).y + px(20))), 0, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNavFocus);
         ImGui::TextWrapped("%s", g_message.c_str()); ImGui::EndChild();
         ImGui::PopStyleColor(); ImGui::PopFont();
         ImGui::Dummy(ImVec2(0, px(10)));
         if (g_confirm) {
             if (big_button(g_confirm_label.c_str(), px(460), true)) { auto f = g_confirm; g_confirm = nullptr; g_message_open = false; ImGui::CloseCurrentPopup(); f(); }
             ImGui::SameLine();
-            if (big_button("Cancel", px(220)) || back_pressed()) { g_confirm = nullptr; g_message_open = false; ImGui::CloseCurrentPopup(); }
+            if (big_button("Cancel", px(220)) || (!ImGui::IsWindowAppearing() && back_pressed())) { g_confirm = nullptr; g_message_open = false; ImGui::CloseCurrentPopup(); }
         } else if (big_button("OK", px(220), true) || back_pressed()) { g_message_open = false; ImGui::CloseCurrentPopup(); }
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
         ImGui::EndPopup();
