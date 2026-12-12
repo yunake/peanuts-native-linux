@@ -68,6 +68,7 @@ static void frame() {
     ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings);
     if (cur() == Screen::Browser) screen_browser();
     else if (cur() == Screen::Settings) screen_settings();
+    else if (cur() == Screen::Benchmark) screen_benchmark();
     else screen_library();
     drawing_message = true;
     draw_message();
@@ -135,6 +136,21 @@ static void test_browser(const std::string &folder) {
     check(!g_message_open && cur() == Screen::Settings, "About should have no action");
     tap(ImGuiKey_GamepadDpadUp);
     check(GImGui->NavId == window->GetID("Quit Peanuts Native"), "cannot leave About");
+    cancel();
+    Game game;
+    game.tid = g_sel_tid = "0100000000000001";
+    game.name = "Benchmark fixture";
+    LIB.games = {game};
+    go(Screen::Benchmark);
+    g_focus_first = true;
+    for (int i = 0; i < 5; ++i) frame();
+    for (auto label : {"Upstream NUP  /  Normal", "Direct  /  Normal",
+                       "Upstream NUP  /  Max clocks", "Direct  /  Max clocks"}) {
+        check(GImGui->NavId == GImGui->NavWindow->GetID(label), "wrong benchmark action");
+        down();
+    }
+    cancel();
+    check(cur() == Screen::Library, "cannot leave benchmark");
     ImGui::DestroyContext();
 }
 

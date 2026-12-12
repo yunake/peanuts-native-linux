@@ -433,6 +433,7 @@ static void start_play(const Game &g, RunMode mode = RunMode::Play) {
     std::string err;
     pid_t pid = play_start(g, g_play_log, err, "", mode);
     if (pid < 0) { message("The game could not start", err); return; }
+    if (mode != RunMode::Play) return_to[Screen::Benchmark] = ImGui::GetItemID();
     g_play_pid = pid; g_play_start = ImGui::GetTime(); g_play_name = g.name;
     SDL_HideWindow(W);   // the game takes the screen; the launcher comes back when it ends
 }
@@ -463,12 +464,17 @@ static void info_row(const char *k, const std::string &v, ImU32 col = C_TEXT) {
     ImGui::SameLine(px(260)); ImGui::PushStyleColor(ImGuiCol_Text, v4(col)); ImGui::TextWrapped("%s", v.c_str()); ImGui::PopStyleColor(); ImGui::PopFont();
 }
 static void screen_benchmark() {
-    Game g, upstream;
-    if (!find_game(g_sel_tid, g) || !benchmark_pair(g, upstream)) {
-        back();
-        message("Comparison unavailable", "Both builds must match the game, update, engine and shader version.");
-        return;
-    }
+    Game g;
+    if (!find_game(g_sel_tid, g)) { back(); return; }
+    auto launch = [&](bool nup, RunMode mode) {
+        Game upstream;
+        refresh_build(g);
+        if (!benchmark_pair(g, upstream)) {
+            message("Comparison unavailable", "Both builds must match the game, update, engine and shader version.");
+            return;
+        }
+        start_play(nup ? upstream : g, mode);
+    };
     topbar("Performance test");
     ImVec2 ds = ImGui::GetIO().DisplaySize;
     float w = std::min(px(1060), ds.x - px(112));
@@ -479,13 +485,13 @@ static void screen_benchmark() {
     ImGui::PopFont();
     ImGui::TextWrapped("Both builds use the same test saves. Keep the same Steam frame limit and repeat the same scene.");
     ImGui::Dummy(ImVec2(0, px(18)));
-    if (big_button("Upstream NUP  /  Normal", w)) start_play(upstream, RunMode::Normal);
+    if (big_button("Upstream NUP  /  Normal", w)) launch(true, RunMode::Normal);
     focus_here();
-    if (big_button("Direct  /  Normal", w)) start_play(g, RunMode::Normal);
+    if (big_button("Direct  /  Normal", w)) launch(false, RunMode::Normal);
     ImGui::Dummy(ImVec2(0, px(22)));
     ImGui::TextWrapped("Max clocks raise CPU and GPU speeds for one run. Expect more heat and fan noise.");
-    if (big_button("Upstream NUP  /  Max clocks", w)) start_play(upstream, RunMode::MaxClocks);
-    if (big_button("Direct  /  Max clocks", w)) start_play(g, RunMode::MaxClocks);
+    if (big_button("Upstream NUP  /  Max clocks", w)) launch(true, RunMode::MaxClocks);
+    if (big_button("Direct  /  Max clocks", w)) launch(false, RunMode::MaxClocks);
     ImGui::EndChild();
     if (back_pressed()) back();
     hints({{"A", "Start test"}, {"B", "Back"}});
@@ -792,12 +798,16 @@ static void screen_settings() {
       if (choice_row("Button layout", "Switch: A is the right button, as on the Switch. Labels: A is the button labelled A.", {{"switch", "Switch"}, {"xbox", "Labels"}}, v, w)) C.set("layout", v); }
     { std::string v = C.get("quit_combo", "1");
       if (choice_row("Quit a game", "Hold these buttons for 1.5 seconds while playing to close the game", {{"1", "Select + Start"}, {"2", "L + R + Select + Start"}, {"3", "L3 + R3"}, {"0", "Off"}}, v, w)) C.set("quit_combo", v); }
-    if (toggle_row("Max clocks while playing", clocks_helper_installed() ? "CPU and GPU held at their highest speed while a game runs" : "Needs a one-time setup with your password (below)", C.on("max_clocks", true), w)) C.set("max_clocks", C.on("max_clocks", true) ? "0" : "1");
-    if (!clocks_helper_installed()) link_row("Set up max clocks", "Installs a small helper so no password is asked each time", w, [] {
-        std::string inst = clocks_installer_path(); std::string out; const char *user = getenv("USER");
-        int rc = run_capture({"pkexec", "env", std::string("PN_USER=") + (user ? user : ""), "sh", inst}, {}, out);
-        if (rc == 0 && clocks_helper_installed()) message("Max clocks are set up", "Games now run with the CPU and GPU at full speed. You can turn it off here or per game.");
-        else message("Set up max clocks in a terminal", "Open a terminal (Konsole) in Desktop Mode and run:\n\n    sudo sh " + inst + "\n\nThen come back here." + (out.empty() ? "" : "\n\n" + trim(out))); });
+    if (is_file(P.bin + "/peanuts-run-upstream")) {
+        detail_row("Test clocks", "Play uses your current power profile. Choose Max clocks under Performance test for a single run.", w);
+    } else {
+        if (toggle_row("Max clocks while playing", clocks_helper_installed() ? "CPU and GPU held at their highest speed while a game runs" : "Needs a one-time setup with your password (below)", C.on("max_clocks", true), w)) C.set("max_clocks", C.on("max_clocks", true) ? "0" : "1");
+        if (!clocks_helper_installed()) link_row("Set up max clocks", "Installs a small helper so no password is asked each time", w, [] {
+            std::string inst = clocks_installer_path(); std::string out; const char *user = getenv("USER");
+            int rc = run_capture({"pkexec", "env", std::string("PN_USER=") + (user ? user : ""), "sh", inst}, {}, out);
+            if (rc == 0 && clocks_helper_installed()) message("Max clocks are set up", "Games now run with the CPU and GPU at full speed. You can turn it off here or per game.");
+            else message("Set up max clocks in a terminal", "Open a terminal (Konsole) in Desktop Mode and run:\n\n    sudo sh " + inst + "\n\nThen come back here." + (out.empty() ? "" : "\n\n" + trim(out))); });
+    }
     if (toggle_row("Motion controls", "The controller's gyro, for games that use it", C.on("gyro", true), w)) C.set("gyro", C.on("gyro", true) ? "0" : "1");
     if (toggle_row("Rumble", nullptr, C.on("rumble", true), w)) C.set("rumble", C.on("rumble", true) ? "0" : "1");
     if (toggle_row("Background shader builds", "Smoother start; a few effects may pop in late the first time", C.on("pso_async", true), w)) C.set("pso_async", C.on("pso_async", true) ? "0" : "1");
@@ -1392,7 +1402,7 @@ static void screen_game_settings() {
     { std::string v = gv("console_mode", "auto"); if (choice_row("Console mode", "Docked games render at a higher resolution; handheld runs lighter", {{"auto", "Game default"}, {"handheld", "Handheld"}, {"docked", "Docked"}}, v, w)) C.set(key("console_mode"), v); }
     { std::string v = gv("crt", "0");
       if (choice_row("CRT filter", "An old TV's scanlines, a handheld's dots or an LCD's stripes over the picture", {{"0", "Off"}, {"1", "Scanlines"}, {"2", "CRT"}, {"3", "Curved CRT"}, {"4", "Dot matrix"}, {"5", "LCD3x"}}, v, w)) C.set(key("crt"), v); }
-    if (toggle_row("Max clocks while playing", nullptr, gv("max_clocks", "1") == "1", w)) C.set(key("max_clocks"), gv("max_clocks", "1") == "1" ? "0" : "1");
+    if (!is_file(P.bin + "/peanuts-run-upstream") && toggle_row("Max clocks while playing", nullptr, gv("max_clocks", "1") == "1", w)) C.set(key("max_clocks"), gv("max_clocks", "1") == "1" ? "0" : "1");
     { std::string lab = companion_label(g);
       std::string d = lab.empty() ? (C.on("bottom_stats", true) ? "No companion yet (import one below): the bottom screen shows the stats page" : "No companion package for this game yet (import one below)") : lab + ", on the Thor's bottom screen";
       if (toggle_row("Bottom screen companion", d.c_str(), gv("bottom_screen", "1") == "1", w)) C.set(key("bottom_screen"), gv("bottom_screen", "1") == "1" ? "0" : "1");
@@ -1655,6 +1665,7 @@ int main(int argc, char **argv) {
             if (play_poll(g_play_pid, rc)) {
                 double secs = ImGui::GetTime() - g_play_start; g_play_pid = -1;
                 SDL_ShowWindow(W); SDL_RaiseWindow(W); g_focus_first = true;
+                if (cur() == Screen::Benchmark) restore_id = return_to[Screen::Benchmark];
                 if (rc != 0 && rc != 143 && !(rc == 130)) {
                     std::string tail = read_file(g_play_log, 8 << 20); auto lines = split(tail, '\n'); std::string last;
                     for (size_t i = lines.size() > 14 ? lines.size() - 14 : 0; i < lines.size(); i++) last += lines[i] + "\n";

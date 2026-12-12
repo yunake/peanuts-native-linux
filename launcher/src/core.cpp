@@ -811,7 +811,8 @@ pid_t play_start(const Game &g, std::string &log_path, std::string &error, const
     if (write(fd, head.data(), head.size()) < 0) {}
     if (benchmark) {
         if (!start_benchmark(run_mode, log_path, error)) { close(fd); return -1; }
-    } else if (replay.empty() && C.game(g.tid, "max_clocks", "1") == "1" && clocks_helper_installed()) {
+    } else if (replay.empty() && !is_file(P.bin + "/peanuts-run-upstream") &&
+               C.game(g.tid, "max_clocks", "1") == "1" && clocks_helper_installed()) {
         clocks(true);
         normal_clocks = true;
     }
