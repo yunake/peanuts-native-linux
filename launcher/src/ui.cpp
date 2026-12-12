@@ -298,7 +298,7 @@ static void screen_setup() {
 static const char *state_text(const Game &g, ImU32 &fg, ImU32 &bg) {
     switch (g.state) {
     case GameState::Ready: fg = C_OK; bg = alpha(C_OK, 0.16f); return "Ready";
-    case GameState::NeedsRebuild: fg = C_WARN; bg = alpha(C_WARN, 0.16f); return "Rebuild";
+    case GameState::NeedsRebuild: fg = C_WARN; bg = alpha(C_WARN, 0.16f); return "Installed · older build";
     case GameState::NeedsBuild: fg = C_ACCENT_SOFT; bg = alpha(C_ACCENT, 0.16f); return g.version_supported ? "Build" : "Build · update?";
     case GameState::Building: fg = C_ACCENT_SOFT; bg = alpha(C_ACCENT, 0.16f); return "Building";
     default: fg = C_DIM; bg = alpha(C_DIM, 0.14f); return "Not supported yet";
@@ -362,8 +362,8 @@ static void request_quit() {
 static void screen_library() {
     if (g_upd_state == 2 && !g_upd_offered && !g_message_open && !(g_job && g_job->running)) { g_upd_offered = true; update_offer(); }
     std::string selected;
-    char sub[96]; auto games = LIB.snapshot(); int nsup = 0, nready = 0; for (auto &g : games) { if (g.cat) nsup++; if (g.state == GameState::Ready) nready++; }
-    snprintf(sub, sizeof sub, "%d games · %d ready", (int)games.size(), nready); topbar(sub);
+    char sub[96]; auto games = LIB.snapshot(); int nsup = 0, nready = 0; for (auto &g : games) { if (g.cat) nsup++; if (!g.pack_dir.empty()) nready++; }
+    snprintf(sub, sizeof sub, "%d games · %d installed", (int)games.size(), nready); topbar(sub);
     ImDrawList *dl = ImGui::GetWindowDrawList(); ImVec2 ds = ImGui::GetIO().DisplaySize;
     if (LIB.scanning) {
         char s[96]; snprintf(s, sizeof s, "Looking through your games… %d / %d", LIB.scan_done.load(), LIB.scan_total.load());
@@ -508,7 +508,7 @@ static void screen_game() {
           if (!lab.empty()) info_row("Bottom screen", C.game(g.tid, "bottom_screen", "1") == "1" ? lab : lab + " (off in Game settings)", C.game(g.tid, "bottom_screen", "1") == "1" ? C_OK : C_DIM);
           else if (g.cat->companion) info_row("Bottom screen", "Has an Eden Duo companion that is not bundled yet: import its .dsmod.zip in Game settings", C_DIM); }
     } else info_row("Status", "Peanuts Native has no profile for this game yet. Supported games are listed on the Peanuts Native page.", C_DIM);
-    if (!g.pack_dir.empty()) info_row("Build", g.state == GameState::Ready ? "ready, made from your " + version_label(g, g.version) : "made by an older release or from another update: build again", g.state == GameState::Ready ? C_OK : C_WARN);
+    if (!g.pack_dir.empty()) info_row("Build", g.state == GameState::Ready ? "ready, made from your " + version_label(g, g.version) : "older build available to play", g.state == GameState::Ready ? C_OK : C_WARN);
     ImGui::Dummy(ImVec2(0, px(18)));
     float bw = std::min(w, px(560));
     if (g.cat) {
@@ -525,11 +525,14 @@ static void screen_game() {
               { ImGui::PushFont(F_REG, px(20)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM)); ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + bw); ImGui::TextWrapped("%s", t); ImGui::PopTextWrapPos(); ImGui::PopStyleColor(); ImGui::PopFont(); } }
         } else {
             bool can = !(g_job && g_job->running);
-            if (big_button(g.state == GameState::NeedsRebuild ? "Build again" : "Build", bw, true, can && (g.is_nup || !g.base.empty()))) start_build(g, g.state == GameState::NeedsRebuild);
+            if (!g.pack_dir.empty()) {
+                if (big_button("Play installed build", bw, true)) start_play(g);
+                focus_here();
+            }
+            if (big_button(g.state == GameState::NeedsRebuild ? "Build again" : "Build", bw, g.pack_dir.empty(), can && (g.is_nup || !g.base.empty()))) start_build(g, g.state == GameState::NeedsRebuild);
             focus_here();
             if (!can) { ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM)); ImGui::TextUnformatted("Another build is running."); ImGui::PopStyleColor(); }
             if (!g.is_nup && g.base.empty()) { ImGui::PushStyleColor(ImGuiCol_Text, v4(C_WARN)); ImGui::TextWrapped("The base game's file is not in your games folder. Add it and rescan."); ImGui::PopStyleColor(); }
-            if (!g.pack_dir.empty() && big_button("Play the old build", bw)) start_play(g);
             if (big_button("Game settings", bw)) { go(Screen::GameSettings); g_focus_first = true; }
             ImGui::PushFont(F_REG, px(21)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM));
             ImGui::TextWrapped("A build reads your game files, rewrites the game's code for this CPU and translates its shaders for this GPU. Most games take 5 to 40 minutes; you can keep using the handheld meanwhile.");
@@ -763,7 +766,7 @@ static void screen_settings() {
     if (!C.get("updates_dir").empty()) link_row("Stop using the updates & DLC folder", C.get("updates_dir"), w, [] { C.set("updates_dir", ""); LIB.rescan(); });
     link_row("Firmware (fonts)", is_file(P.data + "/firmware/fonts/standard.ttf") ? C.get("firmware") : std::string(), w, [] {
         browse("Choose your firmware folder or .zip", C.get("firmware").empty() ? home() : C.get("firmware"), false, {".zip", "/"}, [](const std::string &p) { C.set("firmware", p); g_job = extract_fonts_job(p); g_job_tid.clear(); go(Screen::Build); g_focus_first = true; }); });
-    link_row("Build folder", builds_root(), w, [] { browse("Choose where builds are kept", builds_root(), true, {}, [](const std::string &p) { C.set("builds_dir", p); LIB.refresh_builds(); }); });
+    link_row("Build folder", builds_root(), w, [] { browse("Choose where builds are kept", builds_root(), true, {}, [](const std::string &p) { C.set("builds_dir", p); LIB.rescan(); }); });
     if (toggle_row("Load NSP / XCI directly", "Keep original files and keys in place. Compressed games use a full .nup.", C.on("nsp_direct", false), w))
         C.set("nsp_direct", C.on("nsp_direct", false) ? "0" : "1");
     section("Play defaults");
