@@ -6,7 +6,14 @@ set(STB_DIR "" CACHE PATH "stb (stb_image.h)")
 set(SDL_PREFIX "" CACHE PATH "SDL3 install prefix")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_executable(peanuts-native src/ui.cpp src/core.cpp src/extras.cpp src/steam.cpp src/mii_render.cpp
+option(PNL_TEST_LAUNCHER "Build the headless regression test instead of the launcher" OFF)
+set(ENTRY src/ui.cpp)
+if(PNL_TEST_LAUNCHER)
+  set(ENTRY ../tests/launcher.cpp)
+  enable_testing()
+  add_test(NAME launcher_navigation COMMAND peanuts-native)
+endif()
+add_executable(peanuts-native ${ENTRY} src/core.cpp src/extras.cpp src/steam.cpp src/mii_render.cpp
   ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp ${IMGUI_DIR}/imgui_tables.cpp ${IMGUI_DIR}/imgui_widgets.cpp
   ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer3.cpp)
 target_include_directories(peanuts-native PRIVATE src ${IMGUI_DIR} ${STB_DIR} ${SDL_PREFIX}/include)
