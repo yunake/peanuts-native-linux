@@ -68,6 +68,13 @@ void Paths::init() {
     const char *x = getenv("XDG_DATA_HOME"); data = (x && *x ? std::string(x) : home() + "/.local/share") + "/peanuts-native";
     x = getenv("XDG_CONFIG_HOME"); config = (x && *x ? std::string(x) : home() + "/.config") + "/peanuts-native";
     x = getenv("XDG_CACHE_HOME"); cache = (x && *x ? std::string(x) : home() + "/.cache") + "/peanuts-native";
+    // A packaged test edition keeps game saves, build output and configuration
+    // separate even when Steam launches it without an environment override.
+    if (is_file(share + "/EXPERIMENTAL")) {
+        data += "-lab";
+        config += "-lab";
+        cache += "-lab";
+    }
     // The official launcher checks its own stamp before every Steam launch.
     // Share the library and saves, but never replace another edition's engine.
     engine = data + "/engine-handheld"; logs = data + "/logs";
