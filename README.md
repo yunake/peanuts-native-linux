@@ -47,6 +47,22 @@ changes compression and does not verify game signatures. It accepts PFS0 NSZ wit
 and one Zstandard frame per solid entry. It does not convert solid XCZ. Run `python3 tests/reblock_nsz.py`
 for the synthetic round-trip, damaged input and overwrite checks.
 
+**Steam testing**. Build with `PNL_EXPERIMENTAL=1` for an isolated AppImage. The launcher uses
+`peanuts-native-lab` under the XDG config, data and cache directories, including for Steam shortcuts.
+Use a separate build folder and leave the game files available for direct reads. Lab saves start empty.
+This flag is independent of `PNL_NCZ_DIRECT`. With **Settings → Record performance** enabled,
+the bottom display shows the statistics page in place of the companion. While visible, it writes
+one `[performance]` line per second to the game's log under the data directory. The frame rate
+and average frame time are rolling samples over about one second. The 1% low is derived from
+up to 512 frame intervals. GPU load is a percentage. The five values in `limits` are the selected
+target (0 for game default), supported rate mask, game frame rate, active runtime limiter
+and thermal cap flag. For comparisons, keep the Steam settings, game version and scene constant.
+Finish shader builds before recording a run.
+
+**Launcher regression tests**. In a separate build directory, use the normal launcher CMake arguments
+with `-DPNL_TEST_LAUNCHER=ON` and run `ctest --test-dir <build> --output-on-failure` after compiling.
+This configuration replaces the launcher entry point with headless ImGui and package discovery tests.
+
 **Max clocks:** Settings → *Set up max clocks* installs a tiny root helper once (`/etc/peanuts-native/pn-clocks` and a sudoers rule
 for your user only), so every game runs with the CPU on the performance governor at its top frequency and the GPU at its top frequency,
 and both go back to normal when the game ends. On by default; per game in Game settings. If no password prompt appears (Game Mode has none),
