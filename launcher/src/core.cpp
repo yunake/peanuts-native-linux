@@ -631,7 +631,12 @@ pid_t play_start(const Game &g, std::string &log_path, std::string &error, const
     { std::string ov; for (auto &m : mods_of(g.tid)) if (m.enabled && m.romfs && m.dir.find(':') == std::string::npos) ov += (ov.empty() ? "" : ":") + m.dir + "/romfs";
       if (!ov.empty()) env.push_back("DM_ROMFS_OVERLAY=" + ov); }
     // the bottom screen: the game's companion package in place, or off
-    if (C.game(g.tid, "bottom_screen", "1") == "1" && companion_install(g)) env.push_back("PNL_BOTTOM_LOG=" + P.logs + "/" + g.tid + "-bottom.log");
+    if (C.on("performance_log", false)) {
+        env.push_back("PNL_PERFORMANCE_LOG=1");
+        env.push_back("PN_COMPANION=off");
+        env.push_back("PNL_BOTTOM_STATS=1");
+        env.push_back("PNL_BOTTOM_LOG=" + P.logs + "/" + g.tid + "-bottom.log");
+    } else if (C.game(g.tid, "bottom_screen", "1") == "1" && companion_install(g)) env.push_back("PNL_BOTTOM_LOG=" + P.logs + "/" + g.tid + "-bottom.log");
     else {
         env.push_back("PN_COMPANION=off");
         // no companion: the stats page there instead (Settings > Bottom screen stats; the game's own Bottom screen switch off leaves the screen alone)

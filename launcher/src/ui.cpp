@@ -777,6 +777,8 @@ static void screen_settings() {
     if (toggle_row("Play in a window", "For Desktop Mode; F11 switches while playing", C.on("windowed", false), w)) C.set("windowed", C.on("windowed", false) ? "0" : "1");
     { std::string v = C.get("crt", "0");
       if (choice_row("CRT filter", "How every game's picture is drawn: as an old TV, a handheld's dots or an LCD's stripes (each game can pick its own)", {{"0", "Off"}, {"1", "Scanlines"}, {"2", "CRT"}, {"3", "Curved CRT"}, {"4", "Dot matrix"}, {"5", "LCD3x"}}, v, w)) C.set("crt", v); }
+    if (toggle_row("Record performance", "Show stats instead of the companion and log one sample per second while the stats screen is visible.", C.on("performance_log", false), w))
+        C.set("performance_log", C.on("performance_log", false) ? "0" : "1");
     if (toggle_row("Bottom screen stats", "Games without a companion show frame rate, GPU, CPU, temperature, power and RAM on the bottom screen", C.on("bottom_stats", true), w)) C.set("bottom_stats", C.on("bottom_stats", true) ? "0" : "1");
     if (toggle_row("CRT filter on the bottom screen too", "The companion's page gets the game's CRT look as well", C.on("crt_bottom", false), w)) C.set("crt_bottom", C.on("crt_bottom", false) ? "0" : "1");
     { std::string v = C.get("bottom_video", "wayland");

@@ -305,7 +305,18 @@ static int target_fps(void) {
 void pnl_stats_draw(uint32_t *px, int W, int H) {
     double t = now_s();
     sample_frames(t);
-    if (t - S.last_dev >= 1.0) { sample_gpu(t); sample_devices(); S.last_dev = t; }
+    if (t - S.last_dev >= 1.0) {
+        sample_gpu(t);
+        sample_devices();
+        S.last_dev = t;
+        const char *log = getenv("PNL_PERFORMANCE_LOG");
+        if (log && atoi(log)) {
+            char limits[96] = "";
+            if (nxhost_fps_cap_status) nxhost_fps_cap_status(limits, sizeof limits);
+            fprintf(stderr, "[performance] t=%.2f fps=%.2f avg_ms=%.2f low1=%.2f gpu_load=%.3f gpu_mhz=%.0f cpu_ghz=%.2f temp_c=%.1f rss_mb=%.1f limits=[%s]\n",
+                    t - S.t0, S.fps, S.ft_avg, S.low1, S.gpu_load, S.gpu_mhz, S.cpu_ghz, S.temp_c, S.rss_mb, limits);
+        }
+    }
     for (size_t i = 0, n = (size_t)W * H; i < n; i++) px[i] = 0xff000000u;
     (void)BG;
     // burn-in guard: a circle of 8 px, a step every 30 s
