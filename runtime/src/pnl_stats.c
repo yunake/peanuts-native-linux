@@ -27,6 +27,7 @@
 #include "../third_party/stb_truetype.h"
 
 int pn_ft_read(float *out_ms, int n);                       // dm/peanuts/peanuts_frametime.c: the newest frame times, oldest first
+int pnl_ft_since(uint64_t *cursor, uint32_t *us, int capacity, uint64_t *lost);
 int nxhost_fps_cap_status(char *buf, int n) __attribute__((weak));
 
 static struct {
@@ -311,10 +312,21 @@ void pnl_stats_draw(uint32_t *px, int W, int H) {
         S.last_dev = t;
         const char *log = getenv("PNL_PERFORMANCE_LOG");
         if (log && atoi(log)) {
+            static uint64_t cursor;
+            uint32_t intervals[512];
+            uint64_t lost;
+            int count = pnl_ft_since(&cursor, intervals, 512, &lost);
+            // One write per batch so device readings cannot split an interval list.
+            char batch[4096];
+            int len = snprintf(batch, sizeof batch, "[frames] t=%.2f count=%d lost=%llu us=",
+                               t - S.t0, count, (unsigned long long)lost);
+            for (int i = 0; i < count && len >= 0 && (size_t)len < sizeof batch; ++i)
+                len += snprintf(batch + len, sizeof batch - len, "%s%u", i ? "," : "", intervals[i]);
+            fprintf(stderr, "%s\n", batch);
             char limits[96] = "";
             if (nxhost_fps_cap_status) nxhost_fps_cap_status(limits, sizeof limits);
             fprintf(stderr, "[performance] t=%.2f fps=%.2f avg_ms=%.2f low1=%.2f gpu_load=%.3f gpu_mhz=%.0f cpu_ghz=%.2f temp_c=%.1f rss_mb=%.1f limits=[%s]\n",
-                    t - S.t0, S.fps, S.ft_avg, S.low1, S.gpu_load, S.gpu_mhz, S.cpu_ghz, S.temp_c, S.rss_mb, limits);
+                    t - S.t0, count ? S.fps : 0, count ? S.ft_avg : 0, count ? S.low1 : 0, S.gpu_load, S.gpu_mhz, S.cpu_ghz, S.temp_c, S.rss_mb, limits);
         }
     }
     for (size_t i = 0, n = (size_t)W * H; i < n; i++) px[i] = 0xff000000u;

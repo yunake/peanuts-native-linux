@@ -15,6 +15,26 @@ EDITS = [
      "    return (d / 'base' / 'exefs').is_dir() or (d / 'exefs').is_dir()",
      "    return (d / 'nsp-direct.tsv').is_file() or (d / 'base' / 'exefs').is_dir() or (d / 'exefs').is_dir()  # PNL"),
 
+    # PNL: read the same published intervals as the stats screen, once per
+    # benchmark sample. The presentation thread has no extra work.
+    ("dm/peanuts/peanuts_frametime.c",
+     "void pn_ft_reset(void) {",
+     '''#ifdef PEANUTS_LINUX
+// PNL: dump new frame intervals without repeatedly counting rolling windows.
+int pnl_ft_since(uint64_t *cursor, uint32_t *us, int capacity, uint64_t *lost) {
+    uint64_t end = atomic_load_explicit(&g_w, memory_order_acquire);
+    uint64_t first = *cursor > end ? 0 : *cursor;
+    uint64_t cap = capacity < PN_FT_CAP ? (uint64_t)capacity : PN_FT_CAP;
+    *lost = end - first > cap ? end - first - cap : 0;
+    first += *lost;
+    for (uint64_t i = first; i < end; ++i)
+        us[i - first] = atomic_load_explicit(&g_ft[i % PN_FT_CAP], memory_order_relaxed);
+    *cursor = end;
+    return (int)(end - first);
+}
+#endif
+void pn_ft_reset(void) {'''),
+
     # Vulkan: the window system's instance extensions (SDL's) instead of VK_KHR_android_surface; the loader under its runtime name
     ("dm/gfx/vk_android/vka_dev.c",
      '    if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);\n',

@@ -76,6 +76,14 @@ installs sudo rules or changes fan control. The service restores its changes at 
 watches the launcher for an unexpected exit. Check for clock drift and gaps in the stats log
 before comparing the same section of gameplay.
 
+The `[frames]` lines contain new game frame intervals in microseconds. The host excludes gaps
+longer than one second and generated frames. `lost` counts intervals overwritten in the ring
+before collection. Use `python3 scripts/benchmark_summary.py --start 30 --end 90 <logs...>`
+to export one CSV row per run. The time window starts at stats initialization. The first
+partial batch is skipped. Only compare matched gameplay windows, and check warnings for
+pauses, changed limits or incomplete data. Average FPS uses the recorded intervals and
+p99 is the 99th percentile frame time across that window.
+
 **Launcher regression tests**. In a separate build directory, use the normal launcher CMake arguments
 with `-DPNL_TEST_LAUNCHER=ON` and run `ctest --test-dir <build> --output-on-failure` after compiling.
 This configuration replaces the launcher entry point with headless ImGui and package discovery tests.
