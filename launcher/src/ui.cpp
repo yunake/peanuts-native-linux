@@ -1408,7 +1408,11 @@ static int launch_direct(std::string tid) {
     auto box = [](const std::string &title, const std::string &text) { fprintf(stderr, "%s: %s\n", title.c_str(), text.c_str()); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr); };
     Game g; g.tid = tid; g.cat = CAT.find(tid); g.name = g.cat ? g.cat->name : tid;
     refresh_build(g);
-    if (!engine_ok()) { box("Peanuts Native", "Open Peanuts Native once to finish setting it up, then start the game again."); return 1; }
+    if (!g.built_version.empty()) g.version = (uint32_t)strtoul(g.built_version.c_str(), nullptr, 10);
+    // Playing an installed pack only needs read access to the bundled tools.
+    // A Steam shortcut may be the first launch since an update.
+    P.engine = P.engine_src;
+    if (!is_file(P.engine + "/pnl_tool.py")) { box("Peanuts Native", "Launch helper missing from the AppImage."); return 1; }
     if (g.pack_dir.empty()) { box("Peanuts Native", "Game " + tid + " is not built. Open Peanuts Native and build it first."); return 1; }
     std::string log, err;
     pid_t pid = play_start(g, log, err);
