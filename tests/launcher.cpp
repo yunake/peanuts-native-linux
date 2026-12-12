@@ -74,6 +74,17 @@ static void test_browser(const std::string &folder) {
     check(g_message_open, "Back closed the quit popup on its opening frame");
     cancel();
     check(!g_message_open, "cannot cancel quit");
+    go(Screen::Settings);
+    g_focus_first = true;
+    for (int i = 0; i < 5; ++i) frame();
+    for (int i = 0; i < 45; ++i) down();
+    auto *window = GImGui->NavWindow;
+    check(window && GImGui->NavId == window->GetID("about-text"), "About unreachable");
+    check(window->ScrollMax.y - window->Scroll.y < 60, "About is clipped");
+    accept();
+    check(!g_message_open && cur() == Screen::Settings, "About should have no action");
+    tap(ImGuiKey_GamepadDpadUp);
+    check(GImGui->NavId == window->GetID("Quit Peanuts Native"), "cannot leave About");
     ImGui::DestroyContext();
 }
 
@@ -83,5 +94,5 @@ int main() {
     setenv("HOME", tmp, 1);
     test_browser(std::string(tmp) + "/picker");
     fs::remove_all(tmp);
-    puts("Picker navigation and quit confirmation passed");
+    puts("Picker navigation, About and quit confirmation passed");
 }
