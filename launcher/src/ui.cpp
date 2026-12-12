@@ -37,7 +37,7 @@ static void apply_style() {
     ImGuiStyle &st = ImGui::GetStyle(); st = ImGuiStyle();
     st.WindowRounding = px(18); st.ChildRounding = px(16); st.FrameRounding = px(12); st.GrabRounding = px(12); st.PopupRounding = px(16); st.ScrollbarRounding = px(10);
     st.WindowPadding = ImVec2(px(28), px(24)); st.FramePadding = ImVec2(px(22), px(14)); st.ItemSpacing = ImVec2(px(16), px(14)); st.ItemInnerSpacing = ImVec2(px(12), px(10));
-    st.ScrollbarSize = px(14); st.WindowBorderSize = 0; st.ChildBorderSize = 0; st.FrameBorderSize = 0; st.PopupBorderSize = 0;
+    st.ScrollbarSize = px(22); st.ScrollbarPadding = px(7); st.WindowBorderSize = 0; st.ChildBorderSize = 0; st.FrameBorderSize = 0; st.PopupBorderSize = 0;
     st.FontSizeBase = px(26); st.FontScaleMain = 1.f;
     ImVec4 *c = st.Colors;
     c[ImGuiCol_Text] = v4(C_TEXT); c[ImGuiCol_TextDisabled] = v4(C_FAINT); c[ImGuiCol_WindowBg] = v4(C_BG); c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
@@ -45,7 +45,7 @@ static void apply_style() {
     c[ImGuiCol_Button] = v4(C_CARD); c[ImGuiCol_ButtonHovered] = v4(C_CARD_HI); c[ImGuiCol_ButtonActive] = v4(IM_COL32(48, 54, 68, 255));
     c[ImGuiCol_Header] = v4(C_CARD); c[ImGuiCol_HeaderHovered] = v4(C_CARD_HI); c[ImGuiCol_HeaderActive] = v4(IM_COL32(48, 54, 68, 255));
     c[ImGuiCol_CheckMark] = v4(C_ACCENT); c[ImGuiCol_SliderGrab] = v4(C_ACCENT); c[ImGuiCol_SliderGrabActive] = v4(C_ACCENT_SOFT);
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0); c[ImGuiCol_ScrollbarGrab] = v4(IM_COL32(52, 58, 72, 255)); c[ImGuiCol_ScrollbarGrabHovered] = v4(IM_COL32(70, 77, 94, 255));
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0); c[ImGuiCol_ScrollbarGrab] = v4(IM_COL32(86, 107, 131, 255)); c[ImGuiCol_ScrollbarGrabHovered] = v4(IM_COL32(130, 164, 182, 255));
     c[ImGuiCol_NavCursor] = v4(C_ACCENT); c[ImGuiCol_Separator] = v4(IM_COL32(40, 45, 57, 255)); c[ImGuiCol_TextSelectedBg] = v4(IM_COL32(90, 230, 200, 90));
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.6f); c[ImGuiCol_PlotHistogram] = v4(C_ACCENT);
 }
@@ -151,9 +151,9 @@ static void topbar(const char *subtitle) {
     const char *heading = library ? "Library" : (subtitle && *subtitle ? subtitle : "Peanuts Native");
     draw_peanut(dl, ImVec2(o.x + px(79), o.y + px(59)), px(28), C_ACCENT);
     std::string meta = "Peanuts Native   /   " + P.version;
-    ImVec2 vs = text_size(F_SEMI, 21, meta.c_str());
+    ImVec2 vs = text_size(F_SEMI, 23, meta.c_str());
     float right = o.x + w - px(56) - vs.x;
-    text_at(dl, F_SEMI, 21, ImVec2(right, o.y + px(49)), C_FAINT, meta.c_str());
+    text_at(dl, F_SEMI, 23, ImVec2(right, o.y + px(48)), C_DIM, meta.c_str());
     dl->PushClipRect(o, ImVec2(right - px(32), o.y + px(100)), true);
     text_at(dl, F_DISP, 46, ImVec2(o.x + px(124), o.y + px(34)), C_TEXT, heading);
     if (library && subtitle)
@@ -657,7 +657,7 @@ static void screen_browser() {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, v4(C_PANEL));
     ImGui::BeginChild("ents", ImVec2(w, listh), ImGuiChildFlags_NavFlattened);
     ImGui::PushFont(F_REG, px(24));
-    bool first = true; float rw = w - px(24);
+    bool first = true; float rw = w - px(44);
     auto row = [&](const std::string &name, int kind) -> bool {   // kind: 0 up, 1 folder, 2 file
         ImGui::PushID(name.c_str()); ImVec2 p = ImGui::GetCursorScreenPos(); float h = px(58);
         bool pressed = nav_button("r", ImVec2(rw, h));
@@ -737,10 +737,10 @@ static bool choice_row(const char *label, const char *desc, const std::vector<st
     return changed;
 }
 static void detail_row(const char *label, const std::string &value, float w) {
-    ImGui::PushFont(F_SEMI, px(24));
+    ImGui::PushFont(F_SEMI, px(26));
     ImGui::TextUnformatted(label);
     ImGui::PopFont();
-    ImGui::PushFont(F_REG, px(20));
+    ImGui::PushFont(F_REG, px(24));
     ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM));
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + w);
     ImGui::TextUnformatted(value.c_str());
@@ -763,15 +763,15 @@ static void link_row(const char *label, const std::string &value, float w, std::
     ImGui::PopID();
     if (pressed) on();
 }
-static void section(const char *t) { ImGui::Dummy(ImVec2(0, px(10))); ImGui::PushFont(F_SEMI, px(22)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_ACCENT_SOFT)); ImGui::TextUnformatted(t); ImGui::PopStyleColor(); ImGui::PopFont(); }
+static void section(const char *t, bool first = false) { if (!first) ImGui::Dummy(ImVec2(0, px(10))); ImGui::PushFont(F_SEMI, px(22)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_ACCENT_SOFT)); ImGui::TextUnformatted(t); ImGui::PopStyleColor(); ImGui::PopFont(); }
 
 static void screen_settings() {
     topbar("Settings");
     ImVec2 ds = ImGui::GetIO().DisplaySize; float w = std::min(ds.x - px(112), px(1240));
     ImGui::SetCursorPos(ImVec2((ds.x - w) / 2, px(124)));
-    ImGui::BeginChild("set", ImVec2(w + px(20), ds.y - px(124) - px(100)), 0, ImGuiWindowFlags_NoBackground);
+    ImGui::BeginChild("set", ImVec2(w + px(48), ds.y - px(124) - px(100)), 0, ImGuiWindowFlags_NoBackground);
     w -= px(4);
-    section("Your files");
+    section("Your files", true);
     link_row("Keys", C.get("keys"), w, [] { browse("Choose your prod.keys", C.get("keys").empty() ? home() : C.get("keys"), false, {".keys"}, [](const std::string &p) { C.set("keys", p); LIB.rescan(); }); });
     focus_here();
     link_row("Games folder", C.get("games_dir"), w, [] { browse("Choose your games folder", C.get("games_dir"), true, {}, [](const std::string &p) { C.set("games_dir", p); LIB.rescan(); }); });
@@ -831,18 +831,32 @@ static void screen_settings() {
       else link_row("Check for updates", v, w, [] { update_check_async(); }); }
     }
     if (big_button("Quit Peanuts Native", px(480))) request_quit();
-    section("About");
+    // One read-only navigation stop. Let ImGui scroll the whole text into
+    // view without making the individual lines look or behave like buttons.
+    ImGui::Dummy(ImVec2(0, px(12)));
+    ImVec2 about = ImGui::GetCursorScreenPos();
+    ImGui::PushFont(F_SEMI, px(26));
+    ImGui::TextColored(v4(C_ACCENT_SOFT), "About");
+    ImGui::PopFont();
     { std::string why; bool t = tools_ok(&why);
       detail_row("Build tools", t ? "Python 3.14, the importer, .NET 10 and spirv-val are bundled and ready" : why, w); }
     detail_row("Logs", P.logs, w);
-    ImGui::PushFont(F_REG, px(20)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM)); ImGui::PushTextWrapPos(w);
+    ImGui::PushFont(F_REG, px(24)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM)); ImGui::PushTextWrapPos(w);
     ImGui::TextUnformatted("Peanuts Native for Linux, built on Peanuts Native by igawa6 (a fork of Banana Native by moceure, built on nxnative by seedds) and the Eden Duo companion runtime. "
                            "GPL-3.0-or-later. It contains no Nintendo code, keys or firmware, and plays only games you dumped from your own console.");
     ImGui::PopTextWrapPos(); ImGui::PopStyleColor(); ImGui::PopFont();
-    ImGui::Dummy(ImVec2(0, px(40)));
+    ImVec2 end(about.x + w, ImGui::GetCursorScreenPos().y);
+    ImGui::ItemAdd(ImRect(about, end), ImGui::GetID("about-text"));
+    bool reading = ImGui::IsItemFocused();
+    if (reading) {
+        auto y = about.y + px(14);
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(about.x + px(96), y), ImVec2(end.x, y), C_ACCENT, px(2));
+    }
+    ImGui::Dummy(ImVec2(0, px(16)));
     ImGui::EndChild();
     if (back_pressed()) back();
-    hints({{"A", "Change"}, {"B", "Back"}});
+    if (reading) hints({{"B", "Back"}});
+    else hints({{"A", "Change"}, {"B", "Back"}});
 }
 
 // ---------- Miis (Settings › Miis): the player's own, which games list as the console's (DM_MII_DB) ----------
@@ -1359,7 +1373,7 @@ static void screen_game_settings() {
     topbar(("Settings · " + g.name).c_str());
     ImVec2 ds = ImGui::GetIO().DisplaySize; float w = std::min(ds.x - px(112), px(1240));
     ImGui::SetCursorPos(ImVec2((ds.x - w) / 2, px(124)));
-    ImGui::BeginChild("gset", ImVec2(w + px(20), ds.y - px(124) - px(100)), 0, ImGuiWindowFlags_NoBackground);
+    ImGui::BeginChild("gset", ImVec2(w + px(48), ds.y - px(124) - px(100)), 0, ImGuiWindowFlags_NoBackground);
     if (const char *sy = getenv("PNL_DEMO_SCROLL")) ImGui::SetScrollY(px((float)atof(sy)));   // screenshots of the lower rows
     w -= px(4);
     auto key = [&](const char *k) { return g.tid + "." + k; };
