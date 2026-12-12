@@ -755,12 +755,14 @@ static void screen_settings() {
     link_row("Add all built games to Steam", steam_users().empty() ? "Steam is not set up on this handheld" : "Shortcuts with artwork, so they can be played from Game Mode", w, [] {
         std::vector<Game> ready; for (auto &g : LIB.snapshot()) if (g.state == GameState::Ready) ready.push_back(g);
         if (ready.empty()) message("No games to add", "Build a game first; built games can then be added to Steam."); else add_to_steam(ready); });
+    if (P.version.find("-handheld") == std::string::npos) {
     section("Updates");
     if (toggle_row("Check for updates when it starts", "Asks GitHub for a newer Peanuts Native for Linux; it never updates without asking you", C.get("update_check", "1") == "1", w))
         C.set("update_check", C.get("update_check", "1") == "1" ? "0" : "1");
     { int st = g_upd_state; std::string v; { std::lock_guard<std::mutex> l(g_upd_mu); v = st == 2 ? "Version " + g_upd.version + " is available (you have " + P.version + ")" : st == 3 ? "You have the newest version (" + P.version + ")" : st == 1 ? "Checking…" : st == 4 ? "Could not check: " + g_upd_why : "You have " + P.version; }
       if (st == 2) link_row("Update now", v, w, [] { update_offer(); });
       else link_row("Check for updates", v, w, [] { update_check_async(); }); }
+    }
     section("About");
     { std::string why; bool t = tools_ok(&why);
       link_row("Build tools", t ? "Python 3.14, the importer, .NET 10 and spirv-val are bundled and ready" : why, w, [] {}); }
@@ -1459,7 +1461,11 @@ static int launch_direct(std::string tid) {
     auto box = [](const std::string &title, const std::string &text) { fprintf(stderr, "%s: %s\n", title.c_str(), text.c_str()); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr); };
     Game g; g.tid = tid; g.cat = CAT.find(tid); g.name = g.cat ? g.cat->name : tid;
     refresh_build(g);
-    if (!engine_ok()) { box("Peanuts Native", "Open Peanuts Native once to finish setting it up, then start the game again."); return 1; }
+    if (!g.built_version.empty()) g.version = (uint32_t)strtoul(g.built_version.c_str(), nullptr, 10);
+    // Playing an installed pack only needs read access to the bundled tools.
+    // A Steam shortcut may be the first launch since an update.
+    P.engine = P.engine_src;
+    if (!is_file(P.engine + "/pnl_tool.py")) { box("Peanuts Native", "Launch helper missing from the AppImage."); return 1; }
     if (g.pack_dir.empty()) { box("Peanuts Native", "Game " + tid + " is not built. Open Peanuts Native and build it first."); return 1; }
     std::string log, err;
     pid_t pid = play_start(g, log, err);
@@ -1520,7 +1526,7 @@ int main(int argc, char **argv) {
     if (!engine_ok()) go(Screen::Prepare);
     else if (!keys_ok() || !is_dir(C.get("games_dir"))) go(Screen::Setup);
     else { go(Screen::Library); LIB.rescan(); }
-    if (C.get("update_check", "1") == "1" && !getenv("PNL_DEMO")) update_check_async();
+    if (P.version.find("-handheld") == std::string::npos && C.get("update_check", "1") == "1" && !getenv("PNL_DEMO")) update_check_async();
     std::string why; if (!tools_ok(&why) && !getenv("PNL_DEMO")) message("Peanuts Native is incomplete", why + "\n\nDownload the AppImage again.");
     // ---- screenshot hooks for the build machine's checks: PNL_SHOT=<file.bmp> after PNL_SHOT_FRAMES frames; PNL_DEMO=1 fills the library with sample games ----
     const char *shot = getenv("PNL_SHOT"); int shot_frames = getenv("PNL_SHOT_FRAMES") ? atoi(getenv("PNL_SHOT_FRAMES")) : 30, frame = 0;
