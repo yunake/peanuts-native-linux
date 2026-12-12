@@ -68,7 +68,9 @@ void Paths::init() {
     const char *x = getenv("XDG_DATA_HOME"); data = (x && *x ? std::string(x) : home() + "/.local/share") + "/peanuts-native";
     x = getenv("XDG_CONFIG_HOME"); config = (x && *x ? std::string(x) : home() + "/.config") + "/peanuts-native";
     x = getenv("XDG_CACHE_HOME"); cache = (x && *x ? std::string(x) : home() + "/.cache") + "/peanuts-native";
-    engine = data + "/engine"; logs = data + "/logs";
+    // The official launcher checks its own stamp before every Steam launch.
+    // Share the library and saves, but never replace another edition's engine.
+    engine = data + "/engine-handheld"; logs = data + "/logs";
     version = trim(read_file(share + "/VERSION")); if (version.empty()) version = "dev";
     engine_version = trim(read_file(engine_src + "/PNL_ENGINE_VERSION"));
     mkdirs(data); mkdirs(config); mkdirs(cache); mkdirs(logs);

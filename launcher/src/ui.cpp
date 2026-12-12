@@ -804,12 +804,14 @@ static void screen_settings() {
         if (ready.empty()) message("No games to add", "Build a game first; built games can then be added to Steam."); else add_to_steam(ready); });
     { std::string v = C.get("colours", "peanuts");
       if (choice_row("Colours", "The highlight colour here and in the in-game menu. Steam: the accent of Steam's interface, a Decky CSS Loader theme's when one sets it", {{"peanuts", "Peanuts"}, {"steam", "Steam"}}, v, w)) { C.set("colours", v); apply_style(); } }
+    if (P.version.find("-handheld") == std::string::npos) {
     section("Updates");
     if (toggle_row("Check for updates when it starts", "Asks GitHub for a newer Peanuts Native for Linux; it never updates without asking you", C.get("update_check", "1") == "1", w))
         C.set("update_check", C.get("update_check", "1") == "1" ? "0" : "1");
     { int st = g_upd_state; std::string v; { std::lock_guard<std::mutex> l(g_upd_mu); v = st == 2 ? "Version " + g_upd.version + " is available (you have " + P.version + ")" : st == 3 ? "You have the newest version (" + P.version + ")" : st == 1 ? "Checking…" : st == 4 ? "Could not check: " + g_upd_why : "You have " + P.version; }
       if (st == 2) link_row("Update now", v, w, [] { update_offer(); });
       else link_row("Check for updates", v, w, [] { update_check_async(); }); }
+    }
     if (big_button("Quit Peanuts Native", px(480))) request_quit();
     // One read-only navigation stop. Let ImGui scroll the whole text into
     // view without making the individual lines look or behave like buttons.
@@ -1590,7 +1592,7 @@ int main(int argc, char **argv) {
     if (!engine_ok()) go(Screen::Prepare);
     else if (!keys_ok() || !is_dir(C.get("games_dir"))) go(Screen::Setup);
     else { go(Screen::Library); LIB.rescan(); }
-    if (C.get("update_check", "1") == "1" && !getenv("PNL_DEMO")) update_check_async();
+    if (P.version.find("-handheld") == std::string::npos && C.get("update_check", "1") == "1" && !getenv("PNL_DEMO")) update_check_async();
     std::string why; if (!tools_ok(&why) && !getenv("PNL_DEMO")) message("Peanuts Native is incomplete", why + "\n\nDownload the AppImage again.");
     // ---- screenshot hooks for the build machine's checks: PNL_SHOT=<file.bmp> after PNL_SHOT_FRAMES frames; PNL_DEMO=1 fills the library with sample games ----
     const char *shot = getenv("PNL_SHOT"); int shot_frames = getenv("PNL_SHOT_FRAMES") ? atoi(getenv("PNL_SHOT_FRAMES")) : 30, frame = 0;
