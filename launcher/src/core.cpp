@@ -298,7 +298,7 @@ void refresh_build(Game &g) {
             if (romfs == "nsp-direct.tsv:romfs") {
                 g.direct_manifest = g.build_dir + "/direct [" + g.tid + "]/nsp-direct.tsv";
                 if (is_file(g.direct_manifest)) g.pack_dir = pack;
-            } else if (is_file(nup)) { g.pack_dir = pack; g.nup = nup; }
+            } else if (k != std::string::npos && romfs.substr(0, k).find('/') == std::string::npos && is_file(nup)) { g.pack_dir = pack; g.nup = nup; }
         }
     }
     if (!g.cat) g.state = GameState::Unsupported;
@@ -375,6 +375,31 @@ void Library::rescan() {
             else if (pl.kind == "update") { GameFile u; u.path = f.first; u.version = pl.version; u.kind = "update"; u.size = f.second; g.updates.push_back(u); if (g.name.empty() && !pl.name.empty()) g.name = pl.name; }
             else if (pl.kind == "dlc") g.dlcs.push_back(f.first);
             else if (pl.kind == "nup") { if (g.base.empty() || !g.is_nup) { g.base = f.first; g.is_nup = true; g.version = pl.version; } if (g.name.empty()) g.name = pl.name; }
+        }
+        // Installed packages survive removal of the original dump. Only read the
+        // package named by a completed build, never loose files in a work tree.
+        const std::string root = builds_root();
+        if (DIR *d = opendir(root.c_str())) {
+            while (auto *entry = readdir(d)) {
+                std::string id = entry->d_name;
+                if (id.size() != 16 || id.find_first_not_of("0123456789ABCDEF") != std::string::npos) continue;
+                auto existing = by.find(id);
+                if (existing != by.end() && !existing->second.base.empty()) continue;
+                Game installed;
+                installed.tid = id;
+                refresh_build(installed);
+                if (installed.nup.empty() || installed.built_version.empty()) continue;
+                const auto &version = installed.built_version;
+                if (version.find_first_not_of("0123456789") != std::string::npos) continue;
+                auto v = strtoul(version.c_str(), nullptr, 10);
+                if (v > UINT32_MAX) continue;
+                installed.version = (uint32_t)v;
+                installed.base = installed.nup;
+                installed.is_nup = true;
+                installed.in_games_dir = true;
+                by[id] = std::move(installed);
+            }
+            closedir(d);
         }
         std::vector<Game> out;
         for (auto &kv : by) {
