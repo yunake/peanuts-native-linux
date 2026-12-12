@@ -44,6 +44,8 @@ struct Config {
     std::string game(const std::string &tid, const std::string &k, const std::string &def) const;   // the game's own, else the global default
 };
 extern Config C;
+// Settings › Colours: -1 for Peanuts' own (amber), else 0xRRGGBB, Steam's accent (pnl_tool.py steam-accent), read once a run
+int ui_accent();
 
 // ---------- Small helpers ----------
 std::string home();

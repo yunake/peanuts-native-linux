@@ -88,6 +88,19 @@ int pnl_menu_is_open(void) { return M.open; }
 
 // ---- Drawing (premultiplied RGBA, as the overlay takes it) ----
 typedef struct { float r, g, b, a; } col;
+// The highlight: Peanuts' amber, or the launcher's Settings › Colours (PNL_ACCENT=rrggbb), with dark or white text on it by its brightness
+static void menu_accent(col *accent, col *on) {
+    static int done; static col a = {1.f, .80f, .20f, 1}, t = {.08f, .08f, .10f, 1};
+    if (!done) {
+        done = 1; const char *e = getenv("PNL_ACCENT"); char *end;
+        unsigned long v = e && *e ? strtoul(e, &end, 16) : 0;
+        if (e && *e && !*end && strlen(e) == 6) {
+            a = (col){((v >> 16) & 255) / 255.f, ((v >> 8) & 255) / 255.f, (v & 255) / 255.f, 1};
+            if (.2126f * a.r + .7152f * a.g + .0722f * a.b <= .55f) t = (col){1, 1, 1, 1};
+        }
+    }
+    *accent = a; *on = t;
+}
 static inline void blend(uint32_t *d, col c, float cov) {
     float a = c.a * cov; if (a <= 0) return;
     uint32_t v = *d; float dr = (v & 255) / 255.f, dg = (v >> 8 & 255) / 255.f, db = (v >> 16 & 255) / 255.f, da = (v >> 24) / 255.f;
@@ -180,7 +193,8 @@ void pnl_menu_redraw(void) {
     int items[IT_N], n = 0; for (int i = 0; i < IT_N; i++) if (item_shown(i)) items[n++] = i;
     float row = 76 * s, pw = 820 * s, top = 150 * s, ph = top + n * row + 104 * s;
     float x = (W - pw) / 2, y = (H - ph) / 2;
-    const col panel = {.105f, .114f, .141f, .97f}, line = {1, 1, 1, .08f}, white = {1, 1, 1, 1}, dim = {.70f, .72f, .78f, 1}, accent = {1.f, .80f, .20f, 1}, dark = {.08f, .08f, .10f, 1};
+    const col panel = {.105f, .114f, .141f, .97f}, line = {1, 1, 1, .08f}, white = {1, 1, 1, 1}, dim = {.70f, .72f, .78f, 1};
+    col accent, dark; menu_accent(&accent, &dark);
     rrect(px, W, H, x, y, pw, ph, 28 * s, panel);
     // header
     text(px, W, H, &M.reg, 24 * s, x + 44 * s, y + 58 * s, "IN-GAME MENU", dim);
@@ -224,7 +238,8 @@ static void redraw_amiibo(uint32_t *px, int W, int H, float s) {
     if (M.asel < M.atop) M.atop = M.asel; if (M.asel >= M.atop + vis) M.atop = M.asel - vis + 1;
     float row = 70 * s, pw = 900 * s, top = 150 * s, ph = top + vis * row + (n ? 104 : 150) * s;
     float x = (W - pw) / 2, y = (H - ph) / 2;
-    const col panel = {.105f, .114f, .141f, .97f}, line = {1, 1, 1, .08f}, white = {1, 1, 1, 1}, dim = {.70f, .72f, .78f, 1}, accent = {1.f, .80f, .20f, 1}, dark = {.08f, .08f, .10f, 1};
+    const col panel = {.105f, .114f, .141f, .97f}, line = {1, 1, 1, .08f}, white = {1, 1, 1, 1}, dim = {.70f, .72f, .78f, 1};
+    col accent, dark; menu_accent(&accent, &dark);
     rrect(px, W, H, x, y, pw, ph, 28 * s, panel);
     int sr = 0; char on[160] = ""; pnl_amiibo_status(&sr, on, sizeof on);
     text(px, W, H, &M.reg, 24 * s, x + 44 * s, y + 58 * s, sr ? "AMIIBO - THE GAME IS LOOKING FOR ONE" : "AMIIBO", dim);

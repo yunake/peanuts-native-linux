@@ -21,6 +21,9 @@
   pnl_tool.py import-dsmod <file.dsmod.zip> <companions folder>
       An Eden Duo companion package, checked and unpacked into <companions folder>/<title id>/. Prints "title_id=<id>" and "name=<text>".
       A package whose module is built only for Android (android-arm64-v8a) gets a linux-aarch64 copy that runs on libpnl_bionic.so ("converted=...").
+  pnl_tool.py steam-accent
+      The accent colour of Steam's own interface as "#rrggbb": its --gpColor-Blue, which Decky CSS Loader themes change, read from Steam's
+      debugging port (localhost:8080, on while Decky runs) and resolved by Steam itself. Steam's default, #1a9fff, when that port is not there.
 """
 import json, os, shutil, struct, sys
 from pathlib import Path
@@ -690,6 +693,62 @@ def save_backups(tid, data):
             if (d / 'main').is_dir(): print(f'{d}\t{d.name}')
 
 
+STEAM_DEFAULT_ACCENT = '#1a9fff'   # Steam's own fallback for var(--gpColor-Blue) (steamui)
+
+
+def steam_accent():
+    """Settings › Colours › Steam: Steam's accent, from the first gamepad UI page its debugging port lists (stdlib only: a minimal WebSocket client)."""
+    import base64, re, socket, urllib.request
+    js = ("(()=>{const e=document.createElement('div');e.style.color='var(--gpColor-Blue, " + STEAM_DEFAULT_ACCENT + ")';"
+          "(document.body||document.documentElement).appendChild(e);const c=getComputedStyle(e).color;e.remove();return c})()")
+    def ask(ws_url):
+        hostport, path = ws_url.split('://', 1)[1].split('/', 1)
+        host, port = hostport.rsplit(':', 1)
+        with socket.create_connection((host, int(port)), timeout=1.5) as s:
+            key = base64.b64encode(os.urandom(16)).decode()
+            s.sendall(f'GET /{path} HTTP/1.1\r\nHost: {hostport}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+                      f'Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n'.encode())
+            buf = b''
+            while b'\r\n\r\n' not in buf:
+                c = s.recv(4096)
+                if not c: return None
+                buf += c
+            if b' 101 ' not in buf.split(b'\r\n', 1)[0]: return None
+            rest = buf.split(b'\r\n\r\n', 1)[1]
+            def exact(n):
+                nonlocal rest
+                while len(rest) < n:
+                    c = s.recv(65536)
+                    if not c: raise OSError('closed')
+                    rest += c
+                out, rest = rest[:n], rest[n:]
+                return out
+            msg = json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': js, 'returnByValue': True}}).encode()
+            mask = os.urandom(4); n = len(msg)
+            head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack('>H', n))
+            s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(msg)))
+            for _ in range(50):
+                b0, b1 = exact(2); n = b1 & 0x7f
+                if n == 126: n = struct.unpack('>H', exact(2))[0]
+                elif n == 127: n = struct.unpack('>Q', exact(8))[0]
+                data = exact(n)
+                if b0 & 0x0f != 1: continue
+                r = json.loads(data)
+                if r.get('id') == 1: return r.get('result', {}).get('result', {}).get('value')
+        return None
+    colour = None
+    try:
+        pages = json.load(urllib.request.urlopen('http://localhost:8080/json', timeout=1.5))
+        rank = lambda p: 0 if p.get('title') == 'Steam Big Picture Mode' else 1 if p.get('title', '').startswith('QuickAccess') else 2 if p.get('title') == 'SharedJSContext' else 9
+        for p in sorted((p for p in pages if p.get('webSocketDebuggerUrl') and rank(p) < 9), key=rank):
+            v = ask(p['webSocketDebuggerUrl'])
+            m = re.match(r'rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)', v or '')
+            if m: colour = '#%02x%02x%02x' % tuple(min(255, int(x)) for x in m.groups()); break
+    except (OSError, ValueError):
+        pass
+    print(colour or STEAM_DEFAULT_ACCENT)
+
+
 def main():
     a = sys.argv[1:]
     if len(a) == 4 and a[0] == 'launch': return launch(a[1], a[2], a[3])
@@ -699,6 +758,7 @@ def main():
     if len(a) == 4 and a[0] == 'extract': return extract(a[1], a[2], a[3])
     if len(a) == 3 and a[0] == 'pchtxt': return pchtxt(a[1], a[2])
     if len(a) == 2 and a[0] == 'saves-emu': return saves_emu(a[1])
+    if a == ['steam-accent']: return steam_accent()
     if len(a) in (4, 5) and a[0] == 'save-import': return save_import(*a[1:])
     if len(a) == 4 and a[0] == 'save-export': return save_export(a[1], a[2], a[3])
     if len(a) == 3 and a[0] == 'save-backups': return save_backups(a[1], a[2])

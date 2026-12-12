@@ -27,13 +27,33 @@ using namespace pn;
 // ---------- look ----------
 static float S = 1.f;   // scale: 1 at 1080 pixels of height
 static ImFont *F_REG, *F_SEMI, *F_DISP;
-static const ImU32 C_BG = IM_COL32(12, 18, 30, 255), C_PANEL = IM_COL32(19, 29, 45, 255), C_CARD = IM_COL32(25, 36, 54, 255), C_CARD_HI = IM_COL32(34, 55, 71, 255),
-    C_ACCENT = IM_COL32(90, 230, 200, 255), C_ACCENT_SOFT = IM_COL32(164, 245, 225, 255), C_TEXT = IM_COL32(236, 239, 244, 255), C_DIM = IM_COL32(178, 193, 212, 255),
-    C_FAINT = IM_COL32(136, 155, 180, 255), C_OK = IM_COL32(91, 209, 139, 255), C_WARN = IM_COL32(242, 166, 90, 255), C_ERR = IM_COL32(242, 109, 109, 255);
+static const ImU32 C_TEXT = IM_COL32(236, 239, 244, 255), C_OK = IM_COL32(91, 209, 139, 255), C_WARN = IM_COL32(242, 166, 90, 255), C_ERR = IM_COL32(242, 109, 109, 255);
+static ImU32 C_BG, C_PANEL, C_CARD, C_CARD_HI, C_ACCENT, C_ACCENT_SOFT, C_ON_ACCENT, C_DIM, C_FAINT, C_SCROLL, C_SCROLL_HI;   // set_palette()
 static ImVec4 v4(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
+static ImU32 alpha(ImU32 c, float a) { return (c & 0x00FFFFFF) | ((ImU32)(a * 255) << 24); }
+static ImU32 mix(ImU32 a, ImU32 b, float t) {   // a towards b; alpha from a
+    auto ch = [&](int s) { return (ImU32)std::lround(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s; };
+    return ch(0) | ch(8) | ch(16) | (a & 0xFF000000);
+}
+// Settings › Colours. Peanuts: amber on charcoal. Steam: Steam's own accent (a Decky CSS Loader theme's, or Steam's blue) on navy, as the Steam interface around it
+static void set_palette() {
+    int a = ui_accent();
+    if (a < 0) {
+        C_BG = IM_COL32(13, 15, 20, 255); C_PANEL = IM_COL32(22, 25, 32, 255); C_CARD = IM_COL32(28, 32, 41, 255); C_CARD_HI = IM_COL32(37, 42, 54, 255);
+        C_ACCENT = IM_COL32(232, 176, 75, 255); C_ACCENT_SOFT = IM_COL32(243, 208, 138, 255);
+        C_DIM = IM_COL32(184, 191, 204, 255); C_FAINT = IM_COL32(136, 144, 160, 255); C_SCROLL = IM_COL32(64, 71, 87, 255); C_SCROLL_HI = IM_COL32(96, 104, 122, 255);
+    } else {
+        C_BG = IM_COL32(12, 18, 30, 255); C_PANEL = IM_COL32(19, 29, 45, 255); C_CARD = IM_COL32(25, 36, 54, 255); C_CARD_HI = IM_COL32(34, 55, 71, 255);
+        C_ACCENT = IM_COL32((a >> 16) & 255, (a >> 8) & 255, a & 255, 255); C_ACCENT_SOFT = mix(C_ACCENT, IM_COL32(255, 255, 255, 255), 0.45f);
+        C_DIM = IM_COL32(178, 193, 212, 255); C_FAINT = IM_COL32(136, 155, 180, 255); C_SCROLL = IM_COL32(86, 107, 131, 255); C_SCROLL_HI = IM_COL32(130, 164, 182, 255);
+    }
+    float lum = 0.2126f * (C_ACCENT & 255) + 0.7152f * ((C_ACCENT >> 8) & 255) + 0.0722f * ((C_ACCENT >> 16) & 255);   // ImU32 is ABGR
+    C_ON_ACCENT = lum > 140 ? mix(C_BG, IM_COL32(0, 0, 0, 255), 0.4f) : IM_COL32(255, 255, 255, 255);   // text on an accent fill
+}
 static float px(float v) { return std::round(v * S); }
 
 static void apply_style() {
+    set_palette();
     ImGuiStyle &st = ImGui::GetStyle(); st = ImGuiStyle();
     st.WindowRounding = px(18); st.ChildRounding = px(16); st.FrameRounding = px(12); st.GrabRounding = px(12); st.PopupRounding = px(16); st.ScrollbarRounding = px(10);
     st.WindowPadding = ImVec2(px(28), px(24)); st.FramePadding = ImVec2(px(22), px(14)); st.ItemSpacing = ImVec2(px(16), px(14)); st.ItemInnerSpacing = ImVec2(px(12), px(10));
@@ -45,8 +65,8 @@ static void apply_style() {
     c[ImGuiCol_Button] = v4(C_CARD); c[ImGuiCol_ButtonHovered] = v4(C_CARD_HI); c[ImGuiCol_ButtonActive] = v4(IM_COL32(48, 54, 68, 255));
     c[ImGuiCol_Header] = v4(C_CARD); c[ImGuiCol_HeaderHovered] = v4(C_CARD_HI); c[ImGuiCol_HeaderActive] = v4(IM_COL32(48, 54, 68, 255));
     c[ImGuiCol_CheckMark] = v4(C_ACCENT); c[ImGuiCol_SliderGrab] = v4(C_ACCENT); c[ImGuiCol_SliderGrabActive] = v4(C_ACCENT_SOFT);
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0); c[ImGuiCol_ScrollbarGrab] = v4(IM_COL32(86, 107, 131, 255)); c[ImGuiCol_ScrollbarGrabHovered] = v4(IM_COL32(130, 164, 182, 255));
-    c[ImGuiCol_NavCursor] = v4(C_ACCENT); c[ImGuiCol_Separator] = v4(IM_COL32(40, 45, 57, 255)); c[ImGuiCol_TextSelectedBg] = v4(IM_COL32(90, 230, 200, 90));
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0); c[ImGuiCol_ScrollbarGrab] = v4(C_SCROLL); c[ImGuiCol_ScrollbarGrabHovered] = v4(C_SCROLL_HI);
+    c[ImGuiCol_NavCursor] = v4(C_ACCENT); c[ImGuiCol_Separator] = v4(IM_COL32(40, 45, 57, 255)); c[ImGuiCol_TextSelectedBg] = v4(alpha(C_ACCENT, 90 / 255.f));
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.6f); c[ImGuiCol_PlotHistogram] = v4(C_ACCENT);
 }
 
@@ -70,20 +90,19 @@ static void draw_peanut(ImDrawList *dl, ImVec2 c, float r, ImU32 col) {   // the
     dl->AddCircleFilled(P_(-0.42f, 0.f), r * 0.56f, col, 40);
     dl->AddCircleFilled(P_(0.44f, 0.f), r * 0.52f, col, 40);
     dl->AddCircleFilled(P_(0.0f, 0.f), r * 0.40f, col, 40);
-    ImU32 dot = IM_COL32(12, 18, 30, 70);
+    ImU32 dot = alpha(C_BG, 70 / 255.f);
     const float d[][2] = {{-0.62f, -0.18f}, {-0.40f, 0.16f}, {-0.22f, -0.22f}, {0.30f, 0.16f}, {0.52f, -0.20f}, {0.66f, 0.12f}};
     for (auto &q : d) dl->AddCircleFilled(P_(q[0], q[1]), r * 0.07f, dot, 12);
     dl->AddCircleFilled(P_(-0.52f, -0.30f), r * 0.12f, IM_COL32(255, 255, 255, 50), 16);
 }
 static void button_glyph(ImDrawList *dl, ImVec2 c, float r, const char *label, ImU32 bg) {
     dl->AddCircleFilled(c, r, bg, 32);
-    ImVec2 ts = text_size(F_SEMI, 18, label); text_at(dl, F_SEMI, 18, ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), IM_COL32(12, 18, 30, 255), label);
+    ImVec2 ts = text_size(F_SEMI, 18, label); text_at(dl, F_SEMI, 18, ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), C_BG, label);
 }
 static void pill(ImDrawList *dl, ImVec2 p, const char *s, ImU32 fg, ImU32 bg) {
     ImVec2 ts = text_size(F_SEMI, 18, s); ImVec2 q(p.x + ts.x + px(24), p.y + ts.y + px(10));
     dl->AddRectFilled(p, q, bg, px(100)); text_at(dl, F_SEMI, 18, ImVec2(p.x + px(12), p.y + px(5)), fg, s);
 }
-static ImU32 alpha(ImU32 c, float a) { return (c & 0x00FFFFFF) | ((ImU32)(a * 255) << 24); }
 
 static void restore_focus();
 static bool nav_button(const char *id, ImVec2 size) {
@@ -99,7 +118,7 @@ static bool nav_button(const char *id, ImVec2 size) {
 static bool big_button(const char *label, float w, bool primary = false, bool enabled = true) {
     ImGui::PushFont(F_SEMI, px(26));
     ImGui::BeginDisabled(!enabled);
-    if (primary) { ImGui::PushStyleColor(ImGuiCol_Button, v4(C_ACCENT)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, v4(C_ACCENT_SOFT)); ImGui::PushStyleColor(ImGuiCol_ButtonActive, v4(C_ACCENT_SOFT)); ImGui::PushStyleColor(ImGuiCol_Text, v4(IM_COL32(8, 32, 35, 255))); }
+    if (primary) { ImGui::PushStyleColor(ImGuiCol_Button, v4(C_ACCENT)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, v4(C_ACCENT_SOFT)); ImGui::PushStyleColor(ImGuiCol_ButtonActive, v4(C_ACCENT_SOFT)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_ON_ACCENT)); }
     bool r = ImGui::Button(label, ImVec2(w, px(68)));
     if (enabled) restore_focus();
     if (primary) ImGui::PopStyleColor(4);
@@ -216,8 +235,8 @@ static void setup_card_begin(int n, const char *title, const char *text, bool do
     if (done) dl->AddRect(p, ImVec2(p.x + w, p.y + h), alpha(C_OK, 0.5f), px(20), 0, px(2));
     ImVec2 c(p.x + px(52), p.y + px(56));
     dl->AddCircleFilled(c, px(26), done ? C_OK : C_ACCENT, 40);
-    if (done) { dl->AddLine(ImVec2(c.x - px(11), c.y + px(1)), ImVec2(c.x - px(3), c.y + px(9)), IM_COL32(12, 18, 30, 255), px(4)); dl->AddLine(ImVec2(c.x - px(3), c.y + px(9)), ImVec2(c.x + px(12), c.y - px(8)), IM_COL32(12, 18, 30, 255), px(4)); }
-    else { char t[4]; snprintf(t, sizeof t, "%d", n); ImVec2 ts = text_size(F_SEMI, 26, t); text_at(dl, F_SEMI, 26, ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), IM_COL32(12, 18, 30, 255), t); }
+    if (done) { dl->AddLine(ImVec2(c.x - px(11), c.y + px(1)), ImVec2(c.x - px(3), c.y + px(9)), C_ON_ACCENT, px(4)); dl->AddLine(ImVec2(c.x - px(3), c.y + px(9)), ImVec2(c.x + px(12), c.y - px(8)), C_ON_ACCENT, px(4)); }
+    else { char t[4]; snprintf(t, sizeof t, "%d", n); ImVec2 ts = text_size(F_SEMI, 26, t); text_at(dl, F_SEMI, 26, ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), C_ON_ACCENT, t); }
     text_at(dl, F_SEMI, 30, ImVec2(p.x + px(96), p.y + px(36)), C_TEXT, title);
     text_at(dl, F_REG, 21, ImVec2(p.x + px(28), p.y + px(110)), C_DIM, text, w - px(56));
     if (!status.empty()) {
@@ -356,7 +375,7 @@ static void screen_library() {
     if (games.empty() && !LIB.scanning) {
         const char *t = LIB.scan_error.empty() ? "No games found yet" : "Your games folder is missing";
         std::string s = LIB.scan_error.empty() ? "Put your .nsp, .xci, .nsz, .xcz or .nup files in\n" + C.get("games_dir") + "\nand rescan." : LIB.scan_error;
-        draw_peanut(dl, ImVec2(ds.x / 2, ds.y / 2 - px(120)), px(60), IM_COL32(122, 94, 46, 255));
+        draw_peanut(dl, ImVec2(ds.x / 2, ds.y / 2 - px(120)), px(60), mix(C_ACCENT, C_BG, 0.5f));
         ImVec2 ts = text_size(F_SEMI, 34, t); text_at(dl, F_SEMI, 34, ImVec2((ds.x - ts.x) / 2, ds.y / 2 - px(30)), C_TEXT, t);
         for (int i = 0; auto &l : split(s, '\n')) { ts = text_size(F_REG, 22, l.c_str()); text_at(dl, F_REG, 22, ImVec2((ds.x - ts.x) / 2, ds.y / 2 + px(24) + i++ * px(32)), C_DIM, l.c_str()); }
         ImGui::SetCursorPos(ImVec2((ds.x - px(640)) / 2, ds.y / 2 + px(140)));
@@ -780,6 +799,8 @@ static void screen_settings() {
     link_row("Add all built games to Steam", steam_users().empty() ? "Steam is not set up on this handheld" : "Shortcuts with artwork, so they can be played from Game Mode", w, [] {
         std::vector<Game> ready; for (auto &g : LIB.snapshot()) if (g.state == GameState::Ready) ready.push_back(g);
         if (ready.empty()) message("No games to add", "Build a game first; built games can then be added to Steam."); else add_to_steam(ready); });
+    { std::string v = C.get("colours", "peanuts");
+      if (choice_row("Colours", "The highlight colour here and in the in-game menu. Steam: the accent of Steam's interface, a Decky CSS Loader theme's when one sets it", {{"peanuts", "Peanuts"}, {"steam", "Steam"}}, v, w)) { C.set("colours", v); apply_style(); } }
     section("Updates");
     if (toggle_row("Check for updates when it starts", "Asks GitHub for a newer Peanuts Native for Linux; it never updates without asking you", C.get("update_check", "1") == "1", w))
         C.set("update_check", C.get("update_check", "1") == "1" ? "0" : "1");
@@ -1058,7 +1079,7 @@ static void screen_mii_edit() {
     ImGui::PushFont(F_SEMI, px(22));
     for (int i = 0; i < (int)tabs.size(); i++) {
         bool on = i == ED.tab;
-        ImGui::PushStyleColor(ImGuiCol_Button, v4(on ? C_ACCENT : C_CARD)); ImGui::PushStyleColor(ImGuiCol_Text, v4(on ? IM_COL32(12, 18, 30, 255) : C_TEXT));
+        ImGui::PushStyleColor(ImGuiCol_Button, v4(on ? C_ACCENT : C_CARD)); ImGui::PushStyleColor(ImGuiCol_Text, v4(on ? C_ON_ACCENT : C_TEXT));
         if (ImGui::Button(tabs[i].name, ImVec2(std::min(px(118), (W2 - px(3 * 156 + 20)) / tabs.size() - px(6)), px(50)))) ed_set_tab(i);
         ImGui::PopStyleColor(2); ImGui::SameLine(0, px(6));
     }
@@ -1069,7 +1090,7 @@ static void screen_mii_edit() {
     ImGui::BeginDisabled(ED.undo.empty());
     if (ImGui::Button("Undo (X)", ImVec2(px(150), px(50))) && !ED.undo.empty()) { ED.m.v = ED.undo.back(); ED.undo.pop_back(); }
     ImGui::EndDisabled(); ImGui::SameLine(0, px(6));
-    ImGui::PushStyleColor(ImGuiCol_Button, v4(C_ACCENT)); ImGui::PushStyleColor(ImGuiCol_Text, v4(IM_COL32(12, 18, 30, 255)));
+    ImGui::PushStyleColor(ImGuiCol_Button, v4(C_ACCENT)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_ON_ACCENT));
     if (ImGui::Button("Done (+)", ImVec2(px(150), px(50)))) ed_done();
     ImGui::PopStyleColor(2); ImGui::PopFont();
     float y0 = top + px(66), h = bottom - y0;
@@ -1169,7 +1190,7 @@ static void screen_mii_edit() {
             ImGui::PushFont(F_SEMI, px(22));
             for (int gsel = 0; gsel < 2; gsel++) {
                 bool on = ED.m.get("gender") == gsel; if (gsel) ImGui::SameLine(0, px(8));
-                ImGui::PushStyleColor(ImGuiCol_Button, v4(on ? C_ACCENT : C_CARD)); ImGui::PushStyleColor(ImGuiCol_Text, v4(on ? IM_COL32(12, 18, 30, 255) : C_TEXT));
+                ImGui::PushStyleColor(ImGuiCol_Button, v4(on ? C_ACCENT : C_CARD)); ImGui::PushStyleColor(ImGuiCol_Text, v4(on ? C_ON_ACCENT : C_TEXT));
                 if (ImGui::Button(gsel ? "Female" : "Male", ImVec2((w - px(8)) / 2, px(50)))) ed_change("gender", gsel);
                 ImGui::PopStyleColor(2);
             }

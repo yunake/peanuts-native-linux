@@ -256,6 +256,18 @@ std::vector<std::string> detect_keys() {
 }
 
 // ---------- the library ----------
+int ui_accent() {
+    static std::string mode; static int rgb = -1;
+    std::string m = C.get("colours", "peanuts");
+    if (m == mode) return rgb;
+    mode = m; rgb = -1;
+    if (m == "steam") {
+        std::string out; run_capture({P.python, P.engine_src + "/pnl_tool.py", "steam-accent"}, tool_env(), out);
+        out = trim(out); rgb = out.size() == 7 && out[0] == '#' ? (int)strtoul(out.c_str() + 1, nullptr, 16) : 0x1a9fff;
+    }
+    return rgb;
+}
+
 std::string builds_root() { std::string b = C.get("builds_dir"); return b.empty() ? P.data + "/builds" : b; }
 static bool game_ext(const std::string &n, bool *nup) {
     std::string l = lower(n); auto ends = [&](const char *e) { size_t k = strlen(e); return l.size() > k && l.compare(l.size() - k, k, e) == 0; };
@@ -684,6 +696,7 @@ pid_t play_start(const Game &g, std::string &log_path, std::string &error, const
     if (amiibo_on(g.tid)) { env.push_back("PN_AMIIBO=1"); env.push_back("PNL_AMIIBO_DIR=" + amiibo_dir()); env.push_back("PNL_AMIIBO_DB=" + P.share + "/amiibo_db.tsv"); }
     env.push_back("PNL_BOTTOM_VIDEO=" + C.get("bottom_video", "wayland"));   // the bottom screen window: X11 or Wayland (Settings)
     env.push_back("PNL_LAYOUT=" + C.game(g.tid, "layout", "switch"));
+    if (int a = ui_accent(); a >= 0) { char t[24]; snprintf(t, sizeof t, "PNL_ACCENT=%06x", a); env.push_back(t); }   // the in-game menu's highlight (Settings › Colours)
     env.push_back("PNL_DISPLAY=" + C.game(g.tid, "display", "0"));
     env.push_back("PNL_WINDOWED=" + C.game(g.tid, "windowed", "0"));
     { std::string l = C.game(g.tid, "language", ""); if (l.empty()) l = system_lang_code();   // Game settings › Game language: the system's by default
