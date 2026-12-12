@@ -59,6 +59,23 @@ target (0 for game default), supported rate mask, game frame rate, active runtim
 and thermal cap flag. For comparisons, keep the Steam settings, game version and scene constant.
 Finish shader builds before recording a run.
 
+**Paired runs on Armada**. Pass `PNL_BENCHMARK_RUNNER` to the AppImage script with the path to
+a second instrumented `peanuts-run` compiled from the same checkout with `DM_NCZ_DIRECT=OFF`.
+This also enables the experimental data directory. Keep each upstream NUP and its completed
+build under `<lab data>/upstream/<title ID>/` with the usual stamp and pack layout. The NUP
+may be a symbolic link. The regular lab builds directory holds the direct packs. A matching pair
+adds **Performance test** to game details. Both use the same lab saves, so reload the same save
+before each run. The launcher checks the update, main build ID, packer, engine and shader path.
+
+Each test writes a `[benchmark]` header and forces stats for that run. A systemd user service
+records `[device]` samples with CPU policy and GPU governor, minimum, maximum and current frequency
+(CPU in kHz, GPU in Hz), plus fan RPM when exposed. It requires Linux pidfds, systemd and host
+Python 3. **Normal** leaves clocks alone. **Max clocks** requires writable sysfs policies, selects
+performance governors and raises minimums to the current profile ceilings for this run. It never
+installs sudo rules or changes fan control. The service restores its changes at game exit and
+watches the launcher for an unexpected exit. Check for clock drift and gaps in the stats log
+before comparing the same section of gameplay.
+
 **Launcher regression tests**. In a separate build directory, use the normal launcher CMake arguments
 with `-DPNL_TEST_LAUNCHER=ON` and run `ctest --test-dir <build> --output-on-failure` after compiling.
 This configuration replaces the launcher entry point with headless ImGui and package discovery tests.

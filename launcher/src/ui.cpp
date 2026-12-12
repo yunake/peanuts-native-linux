@@ -108,7 +108,7 @@ static bool big_button(const char *label, float w, bool primary = false, bool en
 }
 
 // ---------- state ----------
-enum class Screen { Prepare, Setup, Library, Game, Build, Settings, GameSettings, Browser, Log, Miis, MiiEdit, Amiibo, AmiiboAdd };
+enum class Screen { Prepare, Setup, Library, Game, Benchmark, Build, Settings, GameSettings, Browser, Log, Miis, MiiEdit, Amiibo, AmiiboAdd };
 static std::vector<Screen> g_stack;
 static Screen cur() { return g_stack.empty() ? Screen::Library : g_stack.back(); }
 // Remember the source control by stable widget ID, even if the library reorders.
@@ -429,9 +429,9 @@ static std::string version_label(const Game &g, uint32_t v) {   // the catalog's
 }
 static bool find_game(const std::string &tid, Game &out) { for (auto &g : LIB.snapshot()) if (g.tid == tid) { out = g; return true; } return false; }
 static void start_build(const Game &g, bool force) { g_job = build_job(g, force); g_job_tid = g.tid; go(Screen::Build); g_focus_first = true; }
-static void start_play(const Game &g) {
+static void start_play(const Game &g, RunMode mode = RunMode::Play) {
     std::string err;
-    pid_t pid = play_start(g, g_play_log, err);
+    pid_t pid = play_start(g, g_play_log, err, "", mode);
     if (pid < 0) { message("The game could not start", err); return; }
     g_play_pid = pid; g_play_start = ImGui::GetTime(); g_play_name = g.name;
     SDL_HideWindow(W);   // the game takes the screen; the launcher comes back when it ends
@@ -462,6 +462,35 @@ static void info_row(const char *k, const std::string &v, ImU32 col = C_TEXT) {
     ImGui::PushFont(F_REG, px(22)); ImGui::PushStyleColor(ImGuiCol_Text, v4(C_DIM)); ImGui::TextUnformatted(k); ImGui::PopStyleColor();
     ImGui::SameLine(px(260)); ImGui::PushStyleColor(ImGuiCol_Text, v4(col)); ImGui::TextWrapped("%s", v.c_str()); ImGui::PopStyleColor(); ImGui::PopFont();
 }
+static void screen_benchmark() {
+    Game g, upstream;
+    if (!find_game(g_sel_tid, g) || !benchmark_pair(g, upstream)) {
+        back();
+        message("Comparison unavailable", "Both builds must match the game, update, engine and shader version.");
+        return;
+    }
+    topbar("Performance test");
+    ImVec2 ds = ImGui::GetIO().DisplaySize;
+    float w = std::min(px(1060), ds.x - px(112));
+    ImGui::SetCursorPos(ImVec2((ds.x - w) / 2, px(130)));
+    ImGui::BeginChild("bench", ImVec2(w + px(20), ds.y - px(230)), 0, ImGuiWindowFlags_NoBackground);
+    ImGui::PushFont(F_DISP, px(36));
+    ImGui::TextWrapped("%s", g.name.c_str());
+    ImGui::PopFont();
+    ImGui::TextWrapped("Both builds use the same test saves. Keep the same Steam frame limit and repeat the same scene.");
+    ImGui::Dummy(ImVec2(0, px(18)));
+    if (big_button("Upstream NUP  /  Normal", w)) start_play(upstream, RunMode::Normal);
+    focus_here();
+    if (big_button("Direct  /  Normal", w)) start_play(g, RunMode::Normal);
+    ImGui::Dummy(ImVec2(0, px(22)));
+    ImGui::TextWrapped("Max clocks raise CPU and GPU speeds for one run. Expect more heat and fan noise.");
+    if (big_button("Upstream NUP  /  Max clocks", w)) start_play(upstream, RunMode::MaxClocks);
+    if (big_button("Direct  /  Max clocks", w)) start_play(g, RunMode::MaxClocks);
+    ImGui::EndChild();
+    if (back_pressed()) back();
+    hints({{"A", "Start test"}, {"B", "Back"}});
+}
+
 static void screen_game() {
     Game g; if (!find_game(g_sel_tid, g)) { back(); return; }
     topbar("Game details");
@@ -497,6 +526,10 @@ static void screen_game() {
         else if (g.state == GameState::Ready) {
             if (big_button("Play", bw, true)) start_play(g);
             focus_here();
+            if (!g.direct_manifest.empty() && is_file(P.bin + "/peanuts-run-upstream") &&
+                is_file(P.data + "/upstream/" + g.tid + "/.pnl-built") && big_button("Performance test", bw)) {
+                go(Screen::Benchmark); g_focus_first = true;
+            }
             if (big_button(steam_has(g) ? "Update Steam shortcut" : "Add to Steam", bw)) add_to_steam({g});
             if (big_button("Game settings", bw)) { go(Screen::GameSettings); g_focus_first = true; }
             if (big_button("Build again", bw)) start_build(g, false);
@@ -1647,6 +1680,7 @@ int main(int argc, char **argv) {
         case Screen::Setup: screen_setup(); break;
         case Screen::Library: screen_library(); break;
         case Screen::Game: screen_game(); break;
+        case Screen::Benchmark: screen_benchmark(); break;
         case Screen::Build: screen_build(); break;
         case Screen::Settings: screen_settings(); break;
         case Screen::GameSettings: screen_game_settings(); break;

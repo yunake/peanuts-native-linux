@@ -135,6 +135,8 @@ struct Library {
 extern Library LIB;
 std::string builds_root();
 void refresh_build(Game &g);
+bool benchmark_pair(const Game &direct, Game &upstream);
+enum class RunMode { Play, Normal, MaxClocks };
 
 // ---------- Setup ----------
 bool keys_ok();
@@ -150,7 +152,7 @@ std::string clocks_installer_path();              // writes the one-time install
 std::shared_ptr<Job> build_job(const Game &g, bool force);
 struct PlayResult { int rc = 0; bool crashed = false; std::string log; double seconds = 0; };
 // Starts the game; the launcher waits on it with play_wait
-pid_t play_start(const Game &g, std::string &log_path, std::string &error, const std::string &replay = "");   // replay: a debug capture to replay (PNL_REPLAY) instead of playing
+pid_t play_start(const Game &g, std::string &log_path, std::string &error, const std::string &replay = "", RunMode mode = RunMode::Play);   // replay: a debug capture to replay (PNL_REPLAY) instead of playing
 std::string latest_capture(const std::string &tid);   // the newest debug capture of the game (captures/<title>-*.nvncap), or ""
 bool play_poll(pid_t pid, int &rc);   // true once it has ended
 void clocks(bool on);

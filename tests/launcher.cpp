@@ -38,6 +38,25 @@ static void test_installed(const std::string &base) {
           "older package missing from library");
     write_file(title + "/.pnl-built", "current 65536\n");
     check(scan().at(0).state == GameState::Ready, "current package not ready");
+    Game direct = scan().at(0), baseline;
+    std::string ref = P.data + "/upstream/" + tid;
+    std::string refpack = ref + "/" + tid + "-work/android-pack";
+    std::string fields = "title_id\t" + tid + "\nversion\t65536\nbuild\tmain=abc\npacker\t123\nshaders\tv1/lib\n";
+    mkdirs(refpack);
+    write_file(ref + "/.pnl-built", "current 65536\n");
+    write_file(ref + "/test.nup", "fixture");
+    write_file(refpack + "/pack.tsv", fields + "romfs\ttest.nup:base/romfs\n");
+    check(!benchmark_pair(direct, baseline), "accepted two NUPs");
+    direct.direct_manifest = "manifest";
+    direct.nup.clear();
+    write_file(pack + "/pack.tsv", fields + "romfs\tnsp-direct.tsv:romfs\n");
+    check(benchmark_pair(direct, baseline) && baseline.nup == ref + "/test.nup" &&
+          baseline.direct_manifest.empty(), "wrong upstream source");
+    write_file(refpack + "/pack.tsv", fields + "romfs\ttest.nup:base/romfs\npacker\t456\n");
+    check(!benchmark_pair(direct, baseline), "accepted different packer");
+    write_file(ref + "/.pnl-built", "previous 65536\n");
+    write_file(refpack + "/pack.tsv", fields + "romfs\ttest.nup:base/romfs\n");
+    check(!benchmark_pair(direct, baseline), "accepted stale engine");
     fs::remove(title + "/test.nup");
     check(scan().empty(), "missing package listed");
 }

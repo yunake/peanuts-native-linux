@@ -293,8 +293,8 @@ static std::map<std::string, std::vector<ProbeLine>> load_probe_cache() {
 }
 static std::string cache_key(const std::string &p) { struct stat st; if (stat(p.c_str(), &st)) return p; return p + "|" + std::to_string(st.st_size) + "|" + std::to_string(st.st_mtime); }
 
-void refresh_build(Game &g) {
-    g.build_dir = builds_root() + "/" + g.tid;
+static void read_build(Game &g, const std::string &root) {
+    g.build_dir = root + "/" + g.tid;
     g.pack_dir.clear(); g.nup.clear(); g.direct_manifest.clear(); g.built_version.clear();
     std::string pack = g.build_dir + "/" + g.tid + "-work/android-pack";
     std::string tsv = read_file(pack + "/pack.tsv");
@@ -320,6 +320,32 @@ void refresh_build(Game &g) {
     }
     std::string icon = P.cache + "/icons/" + g.tid + ".png";
     g.icon_path = is_file(icon) ? icon : "";
+}
+
+void refresh_build(Game &g) { read_build(g, builds_root()); }
+
+bool benchmark_pair(const Game &direct, Game &upstream) {
+    if (direct.state != GameState::Ready || direct.direct_manifest.empty()) return false;
+    upstream = direct;
+    read_build(upstream, P.data + "/upstream");
+    if (upstream.state != GameState::Ready || upstream.nup.empty() ||
+        upstream.built_version != std::to_string(direct.version) ||
+        upstream.built_version != direct.built_version) return false;
+    // Reject stale copies, including packs for a different game or shader compiler.
+    auto signature = [](const Game &g) {
+        std::map<std::string, std::string> fields;
+        for (auto &line : split(read_file(g.pack_dir + "/pack.tsv"), '\n')) {
+            auto row = split(line, '\t');
+            if (row.size() == 2 && (row[0] == "title_id" || row[0] == "shaders" || row[0] == "packer"))
+                fields[row[0]] = row[1];
+            if (row.size() == 2 && row[0] == "build" && row[1].starts_with("main="))
+                fields["main"] = row[1].substr(5);
+        }
+        return fields;
+    };
+    auto sig = signature(direct);
+    return sig.size() == 4 && sig["title_id"] == direct.tid && !sig["main"].empty() &&
+           !sig["packer"].empty() && sig == signature(upstream);
 }
 
 void Library::rescan() {
@@ -601,6 +627,40 @@ void clocks(bool on) {
     std::string out; run_capture({"sudo", "-n", CLOCKS_HELPER, on ? "on" : "off"}, {}, out);
 }
 
+// The benchmark guard lives outside Steam. If Steam kills the launcher, its
+// pidfd becomes readable and the guard rolls back even without play_poll().
+static std::string benchmark_lease;
+static bool normal_clocks = false;
+static const char *bench_unit = "peanuts-benchmark.service";
+static bool start_benchmark(RunMode run_mode, const std::string &log, std::string &error) {
+    std::string script = P.data + "/benchmark-clocks.py";
+    auto body = read_file(P.share + "/benchmark-clocks.py");
+    if (body.empty() || !write_file(script, body)) { error = "Cannot prepare the clock monitor."; return false; }
+    std::string out;
+    std::string lease = log + ".running";
+    if (!write_file(lease, "running")) { error = "Cannot create the benchmark marker."; return false; }
+    int rc = run_capture({"/usr/bin/systemd-run", "--user", "--quiet", "--collect",
+                          "--unit", bench_unit, "--service-type=notify", "--property=TimeoutStartSec=8",
+                          "/usr/bin/python3", script, std::to_string(getpid()),
+                          run_mode == RunMode::MaxClocks ? "max" : "normal", log, lease}, {"LD_LIBRARY_PATH="}, out);
+    if (rc) {
+        unlink(lease.c_str());
+        error = "Could not start the benchmark. Check the device clock permissions and game log. " + trim(out);
+        return false;
+    }
+    benchmark_lease = lease;
+    return true;
+}
+static void finish_clocks() {
+    if (!benchmark_lease.empty()) {
+        unlink(benchmark_lease.c_str());
+        std::string out;
+        run_capture({"/usr/bin/systemctl", "--user", "stop", bench_unit}, {"LD_LIBRARY_PATH="}, out);
+        benchmark_lease.clear();
+    }
+    if (normal_clocks) { clocks(false); normal_clocks = false; }
+}
+
 // ---------- play ----------
 // Games whose own Unreal allocator the build keeps (scripts/patch_upstream.py, patch_nso.py PNL_UE_OWN_MALLOC): part of the build's stamp, so a game built before asks for a build
 static bool ue_own_malloc(const std::string &tid) { return tid == "0100606026F12000"; }
@@ -611,7 +671,11 @@ std::string latest_capture(const std::string &tid) {
         struct stat st; std::string f = dir + "/" + n; if (stat(f.c_str(), &st) == 0 && st.st_mtime >= bt) { bt = st.st_mtime; best = f; } } closedir(d); }
     return best;
 }
-pid_t play_start(const Game &g, std::string &log_path, std::string &error, const std::string &replay) {
+pid_t play_start(const Game &g, std::string &log_path, std::string &error, const std::string &replay, RunMode run_mode) {
+    const bool benchmark = run_mode != RunMode::Play;
+    const bool baseline = benchmark && !g.nup.empty();
+    const std::string runner = P.bin + (baseline ? "/peanuts-run-upstream" : "/peanuts-run");
+    if (benchmark && access(runner.c_str(), X_OK)) { error = "Benchmark runtime missing."; return -1; }
     const auto &source = g.direct_manifest.empty() ? g.nup : g.direct_manifest;
     if (g.pack_dir.empty() || source.empty()) { error = "This game is not built yet."; return -1; }
     std::string out;
@@ -631,7 +695,7 @@ pid_t play_start(const Game &g, std::string &log_path, std::string &error, const
     { std::string ov; for (auto &m : mods_of(g.tid)) if (m.enabled && m.romfs && m.dir.find(':') == std::string::npos) ov += (ov.empty() ? "" : ":") + m.dir + "/romfs";
       if (!ov.empty()) env.push_back("DM_ROMFS_OVERLAY=" + ov); }
     // the bottom screen: the game's companion package in place, or off
-    if (C.on("performance_log", false)) {
+    if (benchmark || C.on("performance_log", false)) {
         env.push_back("PNL_PERFORMANCE_LOG=1");
         env.push_back("PN_COMPANION=off");
         env.push_back("PNL_BOTTOM_STATS=1");
@@ -734,23 +798,34 @@ pid_t play_start(const Game &g, std::string &log_path, std::string &error, const
     for (auto &l : split(C.get(g.tid + ".env"), '\n')) { std::string t = trim(l); if (!t.empty() && t[0] != '#' && t.find('=') != std::string::npos) env.push_back(t); }   // extra lines win
     if (!replay.empty()) env.push_back("PNL_REPLAY=" + replay);   // peanuts-run replays the capture instead of playing (pnl_run.c)
     log_path = P.logs + "/" + g.tid + (replay.empty() ? "-" : "-replay-") + now_stamp() + ".log";
-    int fd = open(log_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    int fd = open(log_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0644);
     if (fd < 0) { error = "Cannot write the log " + log_path; return -1; }
     std::string head = "Peanuts Native " + P.version + " (engine " + P.engine_version + ") — " + g.name + " [" + g.tid + "] " + version_display(g.version) + "\n";
+    if (benchmark) {
+        head += "[benchmark] title=" + g.tid + " version=" + g.built_version +
+                " build=" + game_main_build(g) + " source=" + (baseline ? "nup" : "direct") +
+                " clocks=" + (run_mode == RunMode::MaxClocks ? "max" : "normal") +
+                " runner=" + basename_of(runner) + "\n";
+    }
     for (auto &e : env) head += "  " + e + "\n";
     if (write(fd, head.data(), head.size()) < 0) {}
-    if (replay.empty() && C.game(g.tid, "max_clocks", "1") == "1") clocks(true);
+    if (benchmark) {
+        if (!start_benchmark(run_mode, log_path, error)) { close(fd); return -1; }
+    } else if (replay.empty() && C.game(g.tid, "max_clocks", "1") == "1" && clocks_helper_installed()) {
+        clocks(true);
+        normal_clocks = true;
+    }
     std::vector<std::string> e2 = env; e2.push_back("LD_LIBRARY_PATH=" + dirname_of(P.bin) + "/lib" + (getenv("LD_LIBRARY_PATH") ? std::string(":") + getenv("LD_LIBRARY_PATH") : ""));
-    pid_t pid = spawn({P.bin + "/peanuts-run", g.pack_dir}, e2, fd, true);
+    pid_t pid = spawn({runner, g.pack_dir}, e2, fd, true);
     close(fd);
-    if (pid < 0) { error = "The game player did not start."; clocks(false); return -1; }
+    if (pid < 0) { error = "The game player did not start."; finish_clocks(); return -1; }
     return pid;
 }
 bool play_poll(pid_t pid, int &rc) {
     int st = 0; pid_t r = waitpid(pid, &st, WNOHANG);
     if (r == 0) return false;
     rc = r < 0 ? -1 : WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
-    clocks(false);
+    finish_clocks();
     return true;
 }
 
